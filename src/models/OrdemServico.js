@@ -1,0 +1,99 @@
+const { DataTypes } = require("sequelize");
+const sequelize = require("../config/database");
+
+const OrdemServico = sequelize.define(
+    "OrdemServico",
+    {
+        id: {
+            type: DataTypes.INTEGER,
+            primaryKey: true,
+            autoIncrement: true,
+        },
+
+        cliente_id: {
+            type: DataTypes.INTEGER,
+            allowNull: false,
+        },
+
+        veiculo_id: {
+            type: DataTypes.INTEGER,
+            allowNull: false,
+        },
+
+        usuario_id: {
+            type: DataTypes.INTEGER,
+            allowNull: false,
+        },
+
+        solicitado: {
+            type: DataTypes.TEXT,
+            allowNull: false,
+        },
+
+        observacoes: {
+            type: DataTypes.TEXT,
+            allowNull: true,
+        },
+
+        conclusao: {
+            type: DataTypes.TEXT,
+            allowNull: true,
+        },
+
+        status: {
+            type: DataTypes.STRING(50),
+            allowNull: false,
+        },
+
+        valor_total: {
+            type: DataTypes.DECIMAL(10, 2),
+            allowNull: true,
+            defaultValue: 0.0,
+        },
+
+        orcamento_pdf: {
+            type: DataTypes.STRING(255),
+            allowNull: true,
+        },
+
+        data_criacao: {
+            type: DataTypes.DATE,
+            allowNull: true,
+            defaultValue: DataTypes.NOW,
+        },
+
+        data_conclusao: {
+            type: DataTypes.DATE,
+            allowNull: true,
+        },
+
+        status_orcamento: {
+            type: DataTypes.STRING(20),
+            allowNull: false,
+            defaultValue: "PENDENTE",
+        },
+
+        data_resposta_orcamento: {
+            type: DataTypes.DATE,
+            allowNull: true,
+        },
+
+        observacao_cliente: {
+            type: DataTypes.TEXT,
+            allowNull: true,
+        },
+    },
+    {
+        tableName: "ordem_servico",
+        timestamps: true,
+        underscored: true,
+        createdAt: "created_at",
+        updatedAt: "updated_at",
+    },
+
+
+);
+
+
+
+module.exports = OrdemServico;

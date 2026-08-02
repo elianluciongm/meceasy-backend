@@ -1,0 +1,171 @@
+const bcrypt = require("bcrypt");
+const { Usuario } = require("../models");
+
+async function listarUsuarios(req, res) {
+    try {
+        const usuarios = await Usuario.findAll({
+            attributes: { exclude: ["senha"] },
+            order: [["id", "ASC"]],
+        });
+
+        return res.status(200).json(usuarios);
+    } catch (error) {
+        return res.status(500).json({
+            mensagem: "Erro ao listar usuários.",
+            erro: error.message,
+        });
+    }
+}
+
+async function buscarUsuarioPorId(req, res) {
+    try {
+        const { id } = req.params;
+
+        const usuario = await Usuario.findByPk(id, {
+            attributes: { exclude: ["senha"] },
+        });
+
+        if (!usuario) {
+            return res.status(404).json({
+                mensagem: "Usuário não encontrado.",
+            });
+        }
+
+        return res.status(200).json(usuario);
+    } catch (error) {
+        return res.status(500).json({
+            mensagem: "Erro ao buscar usuário.",
+            erro: error.message,
+        });
+    }
+}
+
+async function criarUsuario(req, res) {
+    try {
+        const { nome, usuario, senha, perfil } = req.body;
+
+        if (!nome || !usuario || !senha || !perfil) {
+            return res.status(400).json({
+                mensagem: "Nome, usuário, senha e perfil são obrigatórios.",
+            });
+        }
+
+        const usuarioExistente = await Usuario.findOne({
+            where: { usuario },
+        });
+
+        if (usuarioExistente) {
+            return res.status(400).json({
+                mensagem: "Já existe um usuário cadastrado com este login.",
+            });
+        }
+
+        const senhaCriptografada = await bcrypt.hash(senha, 10);
+
+        const novoUsuario = await Usuario.create({
+            nome,
+            usuario,
+            senha: senhaCriptografada,
+            perfil,
+        });
+
+        const usuarioSemSenha = {
+            id: novoUsuario.id,
+            nome: novoUsuario.nome,
+            usuario: novoUsuario.usuario,
+            perfil: novoUsuario.perfil,
+            created_at: novoUsuario.created_at,
+            updated_at: novoUsuario.updated_at,
+        };
+
+        return res.status(201).json({
+            mensagem: "Usuário cadastrado com sucesso.",
+            usuario: usuarioSemSenha,
+        });
+    } catch (error) {
+        return res.status(500).json({
+            mensagem: "Erro ao criar usuário.",
+            erro: error.message,
+        });
+    }
+}
+
+async function atualizarUsuario(req, res) {
+    try {
+        const { id } = req.params;
+        const { nome, usuario, senha, perfil } = req.body;
+
+        const usuarioEncontrado = await Usuario.findByPk(id);
+
+        if (!usuarioEncontrado) {
+            return res.status(404).json({
+                mensagem: "Usuário não encontrado.",
+            });
+        }
+
+        let senhaAtualizada = usuarioEncontrado.senha;
+
+        if (senha) {
+            senhaAtualizada = await bcrypt.hash(senha, 10);
+        }
+
+        await usuarioEncontrado.update({
+            nome,
+            usuario,
+            senha: senhaAtualizada,
+            perfil,
+        });
+
+        const usuarioSemSenha = {
+            id: usuarioEncontrado.id,
+            nome: usuarioEncontrado.nome,
+            usuario: usuarioEncontrado.usuario,
+            perfil: usuarioEncontrado.perfil,
+            created_at: usuarioEncontrado.created_at,
+            updated_at: usuarioEncontrado.updated_at,
+        };
+
+        return res.status(200).json({
+            mensagem: "Usuário atualizado com sucesso.",
+            usuario: usuarioSemSenha,
+        });
+    } catch (error) {
+        return res.status(500).json({
+            mensagem: "Erro ao atualizar usuário.",
+            erro: error.message,
+        });
+    }
+}
+
+async function deletarUsuario(req, res) {
+    try {
+        const { id } = req.params;
+
+        const usuario = await Usuario.findByPk(id);
+
+        if (!usuario) {
+            return res.status(404).json({
+                mensagem: "Usuário não encontrado.",
+            });
+        }
+
+        await usuario.destroy();
+
+        return res.status(200).json({
+            mensagem: "Usuário deletado com sucesso.",
+        });
+    } catch (error) {
+        return res.status(500).json({
+            mensagem: "Erro ao deletar usuário.",
+            erro: error.message,
+        });
+    }
+}
+
+module.exports = {
+    listarUsuarios,
+    buscarUsuarioPorId,
+    criarUsuario,
+    atualizarUsuario,
+    deletarUsuario,
+};
