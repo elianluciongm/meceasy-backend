@@ -1,120 +1,179 @@
-const { Pecas } = require("../models");
+const { sequelize, Pecas, PecaOS, LogPeca, Usuario, OrdemServico } = require("../models");
+const { registrarMovimentacaoPeca } = require("../services/ordemServico.service");
 
 async function listarPecas(req, res) {
     try {
-        const pecas = await Pecas.findAll({
-            order: [["id", "ASC"]],
-        });
-
+        const pecas = await Pecas.findAll({ order: [["id", "ASC"]] });
         return res.status(200).json(pecas);
     } catch (error) {
-        return res.status(500).json({
-            mensagem: "Erro ao listar peças.",
-            erro: error.message,
-        });
+        return res.status(500).json({ mensagem: "Erro ao listar peças.", erro: error.message });
     }
 }
 
 async function buscarPecaPorId(req, res) {
     try {
-        const { id } = req.params;
-
-        const peca = await Pecas.findByPk(id);
-
-        if (!peca) {
-            return res.status(404).json({
-                mensagem: "Peça não encontrada.",
-            });
-        }
-
+        const peca = await Pecas.findByPk(req.params.id);
+        if (!peca) return res.status(404).json({ mensagem: "Peça não encontrada." });
         return res.status(200).json(peca);
     } catch (error) {
-        return res.status(500).json({
-            mensagem: "Erro ao buscar peça.",
-            erro: error.message,
-        });
+        return res.status(500).json({ mensagem: "Erro ao buscar peça.", erro: error.message });
     }
 }
 
 async function criarPeca(req, res) {
+    const transaction = await sequelize.transaction();
     try {
         const { nome, quantidade } = req.body;
+        if (!nome?.trim()) {
+            await transaction.rollback();
+            return res.status(400).json({ mensagem: "Nome da peça é obrigatório." });
+        }
 
-        if (!nome) {
-            return res.status(400).json({
-                mensagem: "Nome da peça é obrigatório.",
+        const quantidadeInicial = Number(quantidade ?? 0);
+        if (!Number.isInteger(quantidadeInicial) || quantidadeInicial < 0) {
+            await transaction.rollback();
+            return res.status(400).json({ mensagem: "Quantidade deve ser um número inteiro maior ou igual a zero." });
+        }
+
+        const novaPeca = await Pecas.create(
+            { nome: nome.trim(), quantidade: quantidadeInicial },
+            { transaction }
+        );
+
+        if (quantidadeInicial > 0) {
+            await registrarMovimentacaoPeca({
+                pecaId: novaPeca.id,
+                usuarioId: req.usuario.id,
+                tipo: "ENTRADA",
+                quantidade: quantidadeInicial,
+                transaction,
             });
         }
 
-        const novaPeca = await Pecas.create({
-            nome,
-            quantidade: quantidade ?? 0,
-        });
-
-        return res.status(201).json({
-            mensagem: "Peça cadastrada com sucesso.",
-            peca: novaPeca,
-        });
+        await transaction.commit();
+        return res.status(201).json({ mensagem: "Peça cadastrada com sucesso.", peca: novaPeca });
     } catch (error) {
-        return res.status(500).json({
-            mensagem: "Erro ao criar peça.",
-            erro: error.message,
-        });
+        await transaction.rollback();
+        return res.status(500).json({ mensagem: "Erro ao criar peça.", erro: error.message });
     }
 }
 
 async function atualizarPeca(req, res) {
     try {
-        const { id } = req.params;
-        const { nome, quantidade } = req.body;
+        const peca = await Pecas.findByPk(req.params.id);
+        if (!peca) return res.status(404).json({ mensagem: "Peça não encontrada." });
 
-        const peca = await Pecas.findByPk(id);
-
-        if (!peca) {
-            return res.status(404).json({
-                mensagem: "Peça não encontrada.",
-            });
+        const { nome } = req.body;
+        if (nome !== undefined && !String(nome).trim()) {
+            return res.status(400).json({ mensagem: "Nome da peça é obrigatório." });
         }
 
-        await peca.update({
-            nome,
-            quantidade,
-        });
-
+        await peca.update({ nome: nome !== undefined ? String(nome).trim() : peca.nome });
         return res.status(200).json({
-            mensagem: "Peça atualizada com sucesso.",
+            mensagem: "Peça atualizada com sucesso. Para alterar o estoque, utilize uma movimentação de entrada ou saída.",
             peca,
         });
     } catch (error) {
-        return res.status(500).json({
-            mensagem: "Erro ao atualizar peça.",
-            erro: error.message,
+        return res.status(500).json({ mensagem: "Erro ao atualizar peça.", erro: error.message });
+    }
+}
+
+async function registrarMovimentacao(req, res) {
+    const transaction = await sequelize.transaction();
+    try {
+        const { tipo, quantidade, ordem_servico_id } = req.body;
+        const tipoNormalizado = String(tipo || "").toUpperCase();
+        const qtd = Number(quantidade);
+
+        if (!["ENTRADA", "SAIDA"].includes(tipoNormalizado)) {
+            await transaction.rollback();
+            return res.status(400).json({ mensagem: "Tipo de movimentação deve ser ENTRADA ou SAIDA." });
+        }
+        if (!Number.isInteger(qtd) || qtd <= 0) {
+            await transaction.rollback();
+            return res.status(400).json({ mensagem: "Quantidade deve ser um número inteiro maior que zero." });
+        }
+
+        const peca = await Pecas.findByPk(req.params.id, {
+            transaction,
+            lock: transaction.LOCK.UPDATE,
         });
+        if (!peca) {
+            await transaction.rollback();
+            return res.status(404).json({ mensagem: "Peça não encontrada." });
+        }
+
+        if (ordem_servico_id) {
+            const ordem = await OrdemServico.findByPk(ordem_servico_id, { transaction });
+            if (!ordem) {
+                await transaction.rollback();
+                return res.status(404).json({ mensagem: "Ordem de serviço informada não foi encontrada." });
+            }
+        }
+
+        const atual = Number(peca.quantidade);
+        const novaQuantidade = tipoNormalizado === "ENTRADA" ? atual + qtd : atual - qtd;
+        if (novaQuantidade < 0) {
+            await transaction.rollback();
+            return res.status(400).json({ mensagem: `Estoque insuficiente. Quantidade disponível: ${atual}.` });
+        }
+
+        await peca.update({ quantidade: novaQuantidade }, { transaction });
+        const log = await registrarMovimentacaoPeca({
+            pecaId: peca.id,
+            usuarioId: req.usuario.id,
+            ordemServicoId: ordem_servico_id || null,
+            tipo: tipoNormalizado,
+            quantidade: qtd,
+            transaction,
+        });
+
+        await transaction.commit();
+        return res.status(201).json({
+            mensagem: `${tipoNormalizado === "ENTRADA" ? "Entrada" : "Saída"} registrada com sucesso.`,
+            peca,
+            movimentacao: log,
+        });
+    } catch (error) {
+        await transaction.rollback();
+        return res.status(500).json({ mensagem: "Erro ao registrar movimentação de estoque.", erro: error.message });
+    }
+}
+
+async function listarMovimentacoes(req, res) {
+    try {
+        const peca = await Pecas.findByPk(req.params.id);
+        if (!peca) return res.status(404).json({ mensagem: "Peça não encontrada." });
+
+        const movimentacoes = await LogPeca.findAll({
+            where: { peca_id: peca.id },
+            include: [
+                { model: Usuario, as: "usuario", attributes: ["id", "nome", "perfil"] },
+                { model: OrdemServico, as: "ordem_servico", attributes: ["id", "status"] },
+            ],
+            order: [["data", "DESC"], ["id", "DESC"]],
+        });
+
+        return res.status(200).json(movimentacoes);
+    } catch (error) {
+        return res.status(500).json({ mensagem: "Erro ao listar movimentações da peça.", erro: error.message });
     }
 }
 
 async function deletarPeca(req, res) {
     try {
-        const { id } = req.params;
+        const peca = await Pecas.findByPk(req.params.id);
+        if (!peca) return res.status(404).json({ mensagem: "Peça não encontrada." });
 
-        const peca = await Pecas.findByPk(id);
-
-        if (!peca) {
-            return res.status(404).json({
-                mensagem: "Peça não encontrada.",
-            });
+        const emUso = await PecaOS.count({ where: { peca_id: peca.id } });
+        if (emUso > 0) {
+            return res.status(409).json({ mensagem: "Esta peça já está vinculada a uma ordem de serviço e não pode ser excluída." });
         }
 
         await peca.destroy();
-
-        return res.status(200).json({
-            mensagem: "Peça deletada com sucesso.",
-        });
+        return res.status(200).json({ mensagem: "Peça excluída com sucesso." });
     } catch (error) {
-        return res.status(500).json({
-            mensagem: "Erro ao deletar peça.",
-            erro: error.message,
-        });
+        return res.status(500).json({ mensagem: "Erro ao excluir peça.", erro: error.message });
     }
 }
 
@@ -123,5 +182,7 @@ module.exports = {
     buscarPecaPorId,
     criarPeca,
     atualizarPeca,
+    registrarMovimentacao,
+    listarMovimentacoes,
     deletarPeca,
 };

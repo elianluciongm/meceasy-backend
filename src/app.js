@@ -11,10 +11,12 @@ const veiculoRoutes = require("./routes/veiculo.routes");
 const veiculoClienteRoutes = require("./routes/veiculoCliente.routes");
 const usuarioRoutes = require("./routes/usuario.routes");
 const pecasRoutes = require("./routes/pecas.routes");
+const servicoRoutes = require("./routes/servico.routes");
 const ordemServicoRoutes = require("./routes/ordemServico.routes");
 const fotoVistoriaRoutes = require("./routes/fotoVistoria.routes");
 const clientePortalRoutes = require("./routes/clientePortal.routes");
 const pdfRoutes = require("./routes/pdf.routes");
+const logRoutes = require("./routes/log.routes");
 
 const app = express();
 
@@ -44,9 +46,11 @@ app.use("/veiculos", veiculoRoutes);
 app.use("/veiculo-cliente", veiculoClienteRoutes);
 app.use("/usuarios", usuarioRoutes);
 app.use("/pecas", pecasRoutes);
+app.use("/servicos", servicoRoutes);
 app.use("/ordens-servico", ordemServicoRoutes);
 app.use("/fotos-vistoria", fotoVistoriaRoutes);
 app.use("/portal-cliente", clientePortalRoutes);
 app.use("/pdf", pdfRoutes);
+app.use("/logs", logRoutes);
 
 module.exports = app;

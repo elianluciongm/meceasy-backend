@@ -1,5 +1,6 @@
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
+const { Op, fn, col, where } = require("sequelize");
 
 const { Usuario } = require("../models");
 
@@ -13,8 +14,12 @@ async function login(req, res) {
             });
         }
 
+        const loginNormalizado = String(usuario).trim().toLowerCase();
+
         const usuarioEncontrado = await Usuario.findOne({
-            where: { usuario },
+            where: where(fn("LOWER", col("usuario")), {
+                [Op.eq]: loginNormalizado,
+            }),
         });
 
         if (!usuarioEncontrado) {

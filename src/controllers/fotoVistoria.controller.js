@@ -1,4 +1,5 @@
 const { FotoVistoria, OrdemServico } = require("../models");
+const { registrarLogOS } = require("../services/ordemServico.service");
 
 async function listarFotosVistoria(req, res) {
     try {
@@ -106,6 +107,12 @@ async function criarFotoVistoria(req, res) {
             ordem_servico_id,
         });
 
+        await registrarLogOS({
+            ordemServicoId: ordem_servico_id,
+            usuarioId: req.usuario?.id || null,
+            acao: "FOTO DE VISTORIA ADICIONADA À OS.",
+        });
+
         return res.status(201).json({
             mensagem: "Foto de vistoria cadastrada com sucesso.",
             foto_vistoria: novaFoto,
@@ -119,73 +126,15 @@ async function criarFotoVistoria(req, res) {
 }
 
 async function atualizarFotoVistoria(req, res) {
-    try {
-        const { id } = req.params;
-        const { ordem_servico_id } = req.body;
-
-        const foto = await FotoVistoria.findByPk(id);
-
-        if (!foto) {
-            return res.status(404).json({
-                mensagem: "Foto de vistoria não encontrada.",
-            });
-        }
-
-        if (ordem_servico_id) {
-            const ordemServico = await OrdemServico.findByPk(ordem_servico_id);
-
-            if (!ordemServico) {
-                return res.status(404).json({
-                    mensagem: "Ordem de serviço não encontrada.",
-                });
-            }
-        }
-
-        const dadosAtualizados = {
-            ordem_servico_id: ordem_servico_id || foto.ordem_servico_id,
-        };
-
-        if (req.file) {
-            dadosAtualizados.caminho_arquivo = `/uploads/vistorias/${req.file.filename}`;
-        }
-
-        await foto.update(dadosAtualizados);
-
-        return res.status(200).json({
-            mensagem: "Foto de vistoria atualizada com sucesso.",
-            foto_vistoria: foto,
-        });
-    } catch (error) {
-        return res.status(500).json({
-            mensagem: "Erro ao atualizar foto de vistoria.",
-            erro: error.message,
-        });
-    }
+    return res.status(405).json({
+        mensagem: "Fotos da vistoria são registros permanentes e não podem ser alteradas ou substituídas.",
+    });
 }
 
 async function deletarFotoVistoria(req, res) {
-    try {
-        const { id } = req.params;
-
-        const foto = await FotoVistoria.findByPk(id);
-
-        if (!foto) {
-            return res.status(404).json({
-                mensagem: "Foto de vistoria não encontrada.",
-            });
-        }
-
-        await foto.destroy();
-
-        return res.status(200).json({
-            mensagem: "Foto de vistoria deletada com sucesso.",
-        });
-    } catch (error) {
-        return res.status(500).json({
-            mensagem: "Erro ao deletar foto de vistoria.",
-            erro: error.message,
-        });
-    }
+    return res.status(405).json({
+        mensagem: "Fotos da vistoria são registros permanentes e não podem ser excluídas.",
+    });
 }
 
 module.exports = {

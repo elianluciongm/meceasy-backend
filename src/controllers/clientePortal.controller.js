@@ -1,12 +1,18 @@
 const jwt = require("jsonwebtoken");
 
 const {
+    sequelize,
     Cliente,
     Veiculo,
     VeiculoCliente,
     OrdemServico,
     FotoVistoria,
+    Pecas,
+    Servico,
+    PecaOS,
+    ServicoOS,
 } = require("../models");
+const { registrarLogOS, liberarEstoqueDaOrdem } = require("../services/ordemServico.service");
 
 function limparDocumento(documento) {
     if (!documento) return "";
@@ -105,6 +111,16 @@ async function minhaAreaCliente(req, res) {
                     model: FotoVistoria,
                     as: "fotos_vistoria",
                 },
+                {
+                    model: PecaOS,
+                    as: "pecas_os",
+                    include: [{ model: Pecas, as: "peca" }],
+                },
+                {
+                    model: ServicoOS,
+                    as: "servicos_os",
+                    include: [{ model: Servico, as: "servico" }],
+                },
             ],
             order: [["id", "DESC"]],
         });
@@ -123,58 +139,82 @@ async function minhaAreaCliente(req, res) {
 }
 
 async function responderOrcamento(req, res) {
+    const transaction = await sequelize.transaction();
     try {
         const cliente = req.cliente;
         const { id } = req.params;
         const { status_orcamento, observacao_cliente } = req.body;
 
         if (!["APROVADO", "REPROVADO"].includes(status_orcamento)) {
-            return res.status(400).json({
-                mensagem: "Status do orçamento inválido.",
-            });
+            await transaction.rollback();
+            return res.status(400).json({ mensagem: "Status do orçamento inválido." });
         }
 
         const ordem = await OrdemServico.findOne({
-            where: {
-                id,
-                cliente_id: cliente.id,
-            },
+            where: { id, cliente_id: cliente.id },
+            transaction,
+            lock: transaction.LOCK.UPDATE,
         });
 
         if (!ordem) {
-            return res.status(404).json({
-                mensagem: "Ordem de serviço não encontrada para este cliente.",
-            });
+            await transaction.rollback();
+            return res.status(404).json({ mensagem: "Ordem de serviço não encontrada para este cliente." });
         }
 
         if (ordem.status_orcamento !== "PENDENTE") {
-            return res.status(400).json({
-                mensagem: "Este orçamento já foi respondido.",
+            await transaction.rollback();
+            return res.status(400).json({ mensagem: "Este orçamento já foi respondido." });
+        }
+
+        if (!["PENDENTE", "ABERTA"].includes(ordem.status)) {
+            await transaction.rollback();
+            return res.status(400).json({ mensagem: "Esta ordem de serviço não está mais aguardando aprovação de orçamento." });
+        }
+
+        const aprovado = status_orcamento === "APROVADO";
+        const observacao = String(observacao_cliente || "").trim() || null;
+
+        await ordem.update(
+            {
+                status_orcamento,
+                observacao_cliente: observacao,
+                data_resposta_orcamento: new Date(),
+                status: aprovado ? "EM_ANDAMENTO" : "CANCELADA",
+                motivo_cancelamento: aprovado
+                    ? null
+                    : `Orçamento reprovado pelo cliente${observacao ? `: ${observacao}` : "."}`,
+            },
+            { transaction }
+        );
+
+        if (!aprovado) {
+            await liberarEstoqueDaOrdem({
+                ordemServicoId: ordem.id,
+                usuarioId: null,
+                transaction,
             });
         }
 
-        const novoStatusOS =
-            status_orcamento === "APROVADO" ? "EM_ANDAMENTO" : "CANCELADA";
-
-        await ordem.update({
-            status_orcamento,
-            observacao_cliente: observacao_cliente || null,
-            data_resposta_orcamento: new Date(),
-            status: novoStatusOS,
+        await registrarLogOS({
+            ordemServicoId: ordem.id,
+            usuarioId: null,
+            acao: aprovado
+                ? "ORÇAMENTO APROVADO PELO CLIENTE."
+                : `ORÇAMENTO REPROVADO PELO CLIENTE${observacao ? `: ${observacao}` : "."}`,
+            transaction,
         });
 
+        await transaction.commit();
+
         return res.status(200).json({
-            mensagem:
-                status_orcamento === "APROVADO"
-                    ? "Orçamento aprovado com sucesso."
-                    : "Orçamento reprovado com sucesso.",
+            mensagem: aprovado
+                ? "Orçamento aprovado com sucesso."
+                : "Orçamento reprovado com sucesso.",
             ordem,
         });
     } catch (error) {
-        return res.status(500).json({
-            mensagem: "Erro ao responder orçamento.",
-            erro: error.message,
-        });
+        await transaction.rollback();
+        return res.status(500).json({ mensagem: "Erro ao responder orçamento.", erro: error.message });
     }
 }
 

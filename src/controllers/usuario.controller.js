@@ -1,5 +1,8 @@
 const bcrypt = require("bcrypt");
+const { Op, fn, col, where } = require("sequelize");
 const { Usuario } = require("../models");
+
+const PERFIS_VALIDOS = ["ADMINISTRADOR", "GERENTE", "MECANICO"];
 
 async function listarUsuarios(req, res) {
     try {
@@ -50,8 +53,17 @@ async function criarUsuario(req, res) {
             });
         }
 
+        if (!PERFIS_VALIDOS.includes(perfil)) {
+            return res.status(400).json({
+                mensagem: "Perfil inválido. Utilize ADMINISTRADOR, GERENTE ou MECANICO.",
+            });
+        }
+
+        const loginNormalizado = String(usuario).trim();
         const usuarioExistente = await Usuario.findOne({
-            where: { usuario },
+            where: where(fn("LOWER", col("usuario")), {
+                [Op.eq]: loginNormalizado.toLowerCase(),
+            }),
         });
 
         if (usuarioExistente) {
@@ -64,7 +76,7 @@ async function criarUsuario(req, res) {
 
         const novoUsuario = await Usuario.create({
             nome,
-            usuario,
+            usuario: loginNormalizado,
             senha: senhaCriptografada,
             perfil,
         });
@@ -103,6 +115,32 @@ async function atualizarUsuario(req, res) {
             });
         }
 
+        if (perfil !== undefined && !PERFIS_VALIDOS.includes(perfil)) {
+            return res.status(400).json({
+                mensagem: "Perfil inválido. Utilize ADMINISTRADOR, GERENTE ou MECANICO.",
+            });
+        }
+
+        if (usuario !== undefined) {
+            const loginNormalizado = String(usuario).trim();
+            if (!loginNormalizado) {
+                return res.status(400).json({ mensagem: "Login do usuário é obrigatório." });
+            }
+
+            const duplicado = await Usuario.findOne({
+                where: {
+                    [Op.and]: [
+                        where(fn("LOWER", col("usuario")), { [Op.eq]: loginNormalizado.toLowerCase() }),
+                        { id: { [Op.ne]: usuarioEncontrado.id } },
+                    ],
+                },
+            });
+
+            if (duplicado) {
+                return res.status(400).json({ mensagem: "Já existe um usuário cadastrado com este login." });
+            }
+        }
+
         let senhaAtualizada = usuarioEncontrado.senha;
 
         if (senha) {
@@ -111,7 +149,7 @@ async function atualizarUsuario(req, res) {
 
         await usuarioEncontrado.update({
             nome,
-            usuario,
+            usuario: usuario !== undefined ? String(usuario).trim() : usuarioEncontrado.usuario,
             senha: senhaAtualizada,
             perfil,
         });

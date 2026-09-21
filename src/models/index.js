@@ -7,79 +7,55 @@ const VeiculoCliente = require("./VeiculoCliente");
 const OrdemServico = require("./OrdemServico");
 const FotoVistoria = require("./FotoVistoria");
 const Pecas = require("./Pecas");
+const Servico = require("./Servico");
+const PecaOS = require("./PecaOS");
+const ServicoOS = require("./ServicoOS");
+const LogOS = require("./LogOS");
+const LogPeca = require("./LogPeca");
 
-// ==============================
-// RELACIONAMENTO CLIENTE E VEÍCULO
-// ==============================
+// Cliente <-> Veículo (histórico de posse)
+Cliente.hasMany(VeiculoCliente, { foreignKey: "cliente_id", as: "veiculo_cliente" });
+VeiculoCliente.belongsTo(Cliente, { foreignKey: "cliente_id", as: "cliente" });
+Veiculo.hasMany(VeiculoCliente, { foreignKey: "veiculo_id", as: "veiculo_cliente" });
+VeiculoCliente.belongsTo(Veiculo, { foreignKey: "veiculo_id", as: "veiculo" });
 
-Cliente.hasMany(VeiculoCliente, {
-    foreignKey: "cliente_id",
-    as: "veiculo_cliente",
-});
+// Ordem de serviço
+Cliente.hasMany(OrdemServico, { foreignKey: "cliente_id", as: "ordens_servico" });
+OrdemServico.belongsTo(Cliente, { foreignKey: "cliente_id", as: "cliente" });
+Veiculo.hasMany(OrdemServico, { foreignKey: "veiculo_id", as: "ordens_servico" });
+OrdemServico.belongsTo(Veiculo, { foreignKey: "veiculo_id", as: "veiculo" });
+Usuario.hasMany(OrdemServico, { foreignKey: "usuario_id", as: "ordens_servico" });
+OrdemServico.belongsTo(Usuario, { foreignKey: "usuario_id", as: "usuario" });
 
-VeiculoCliente.belongsTo(Cliente, {
-    foreignKey: "cliente_id",
-    as: "cliente",
-});
+// Vistoria
+OrdemServico.hasMany(FotoVistoria, { foreignKey: "ordem_servico_id", as: "fotos_vistoria" });
+FotoVistoria.belongsTo(OrdemServico, { foreignKey: "ordem_servico_id", as: "ordem_servico" });
 
-Veiculo.hasMany(VeiculoCliente, {
-    foreignKey: "veiculo_id",
-    as: "veiculo_cliente",
-});
+// Peças da OS
+OrdemServico.hasMany(PecaOS, { foreignKey: "ordem_servico_id", as: "pecas_os", onDelete: "CASCADE" });
+PecaOS.belongsTo(OrdemServico, { foreignKey: "ordem_servico_id", as: "ordem_servico" });
+Pecas.hasMany(PecaOS, { foreignKey: "peca_id", as: "itens_os" });
+PecaOS.belongsTo(Pecas, { foreignKey: "peca_id", as: "peca" });
 
-VeiculoCliente.belongsTo(Veiculo, {
-    foreignKey: "veiculo_id",
-    as: "veiculo",
-});
+// Serviços da OS
+OrdemServico.hasMany(ServicoOS, { foreignKey: "ordem_servico_id", as: "servicos_os", onDelete: "CASCADE" });
+ServicoOS.belongsTo(OrdemServico, { foreignKey: "ordem_servico_id", as: "ordem_servico" });
+Servico.hasMany(ServicoOS, { foreignKey: "servico_id", as: "itens_os" });
+ServicoOS.belongsTo(Servico, { foreignKey: "servico_id", as: "servico" });
 
-// ==============================
-// RELACIONAMENTO ORDEM DE SERVIÇO
-// ==============================
+// Logs da OS
+OrdemServico.hasMany(LogOS, { foreignKey: "ordem_servico_id", as: "logs", onDelete: "CASCADE" });
+LogOS.belongsTo(OrdemServico, { foreignKey: "ordem_servico_id", as: "ordem_servico" });
+Usuario.hasMany(LogOS, { foreignKey: "usuario_id", as: "logs_os" });
+LogOS.belongsTo(Usuario, { foreignKey: "usuario_id", as: "usuario" });
 
-Cliente.hasMany(OrdemServico, {
-    foreignKey: "cliente_id",
-    as: "ordens_servico",
-});
-
-OrdemServico.belongsTo(Cliente, {
-    foreignKey: "cliente_id",
-    as: "cliente",
-});
-
-Veiculo.hasMany(OrdemServico, {
-    foreignKey: "veiculo_id",
-    as: "ordens_servico",
-});
-
-OrdemServico.belongsTo(Veiculo, {
-    foreignKey: "veiculo_id",
-    as: "veiculo",
-});
-
-Usuario.hasMany(OrdemServico, {
-    foreignKey: "usuario_id",
-    as: "ordens_servico",
-});
-
-OrdemServico.belongsTo(Usuario, {
-    foreignKey: "usuario_id",
-    as: "usuario",
-});
-
-// ==============================
-// RELACIONAMENTO FOTO VISTORIA
-// ==============================
-
-OrdemServico.hasMany(FotoVistoria, {
-    foreignKey: "ordem_servico_id",
-    as: "fotos_vistoria",
-});
-
-
-FotoVistoria.belongsTo(OrdemServico, {
-    foreignKey: "ordem_servico_id",
-    as: "ordem_servico",
-});
+// Movimentações de peças
+Pecas.hasMany(LogPeca, { foreignKey: "peca_id", as: "movimentacoes" });
+LogPeca.belongsTo(Pecas, { foreignKey: "peca_id", as: "peca" });
+Usuario.hasMany(LogPeca, { foreignKey: "usuario_id", as: "movimentacoes_peca" });
+LogPeca.belongsTo(Usuario, { foreignKey: "usuario_id", as: "usuario" });
+OrdemServico.hasMany(LogPeca, { foreignKey: "ordem_servico_id", as: "movimentacoes_peca" });
+LogPeca.belongsTo(OrdemServico, { foreignKey: "ordem_servico_id", as: "ordem_servico" });
 
 module.exports = {
     sequelize,
@@ -90,4 +66,9 @@ module.exports = {
     OrdemServico,
     FotoVistoria,
     Pecas,
+    Servico,
+    PecaOS,
+    ServicoOS,
+    LogOS,
+    LogPeca,
 };

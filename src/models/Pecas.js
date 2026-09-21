@@ -22,7 +22,7 @@ const Pecas = sequelize.define(
         },
     },
     {
-        tableName: "pecas",
+        tableName: "peca",
         timestamps: true,
         underscored: true,
         createdAt: "created_at",

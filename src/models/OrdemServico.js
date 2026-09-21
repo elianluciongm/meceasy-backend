@@ -82,6 +82,11 @@ const OrdemServico = sequelize.define(
             type: DataTypes.TEXT,
             allowNull: true,
         },
+
+        motivo_cancelamento: {
+            type: DataTypes.TEXT,
+            allowNull: true,
+        },
     },
     {
         tableName: "ordem_servico",
