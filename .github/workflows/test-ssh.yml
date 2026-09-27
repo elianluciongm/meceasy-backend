@@ -28,4 +28,4 @@ jobs:
             -i ~/.ssh/id_ed25519 \
             -p "${{ secrets.VPS_PORT }}" \
             "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
-            "echo 'SSH funcionando'; whoami; hostname; node -v; npm -v; pm2 status"
+            'export NVM_DIR="/home/meceasy/.nvm"; source "$NVM_DIR/nvm.sh"; nvm use 22.23.2 --silent; echo "SSH funcionando"; whoami; hostname; node -v; npm -v; pm2 status'
