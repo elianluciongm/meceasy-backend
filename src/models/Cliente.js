@@ -31,6 +31,27 @@ const Cliente = sequelize.define(
             type: DataTypes.STRING(20),
             allowNull: false,
         },
+
+        codigo_verificacao_hash: {
+            type: DataTypes.STRING(255),
+            allowNull: true,
+        },
+
+        codigo_verificacao_expira_em: {
+            type: DataTypes.DATE,
+            allowNull: true,
+        },
+
+        codigo_verificacao_tentativas: {
+            type: DataTypes.INTEGER,
+            allowNull: false,
+            defaultValue: 0,
+        },
+
+        codigo_verificacao_enviado_em: {
+            type: DataTypes.DATE,
+            allowNull: true,
+        },
     },
     {
         tableName: "cliente",

@@ -18,6 +18,7 @@ const {
     ajustarEstoque,
     liberarEstoqueDaOrdem,
 } = require("../services/ordemServico.service");
+const { emitirOrdemAtualizada } = require("../socket");
 
 const STATUS_VALIDOS = [
     "PENDENTE",
@@ -355,6 +356,11 @@ async function atualizarOrdemServico(req, res) {
 
         await transaction.commit();
         const ordemCompleta = await buscarCompleta(ordem.id);
+
+        if (dados.status !== undefined || dados.status_orcamento !== undefined || alterouDadosGerais) {
+            emitirOrdemAtualizada(ordemCompleta);
+        }
+
         return res.status(200).json({ mensagem: "Ordem de serviço atualizada com sucesso.", ordem_servico: ordemCompleta });
     } catch (error) {
         await transaction.rollback();

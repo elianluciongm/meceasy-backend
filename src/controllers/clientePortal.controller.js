@@ -1,4 +1,6 @@
+const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
+const bcrypt = require("bcrypt");
 
 const {
     sequelize,
@@ -13,10 +15,101 @@ const {
     ServicoOS,
 } = require("../models");
 const { registrarLogOS, liberarEstoqueDaOrdem } = require("../services/ordemServico.service");
+const { enviarCodigoVerificacao } = require("../services/email.service");
+const { emitirOrdemAtualizada } = require("../socket");
+
+const CODIGO_EXPIRACAO_MINUTOS = 10;
+const MAX_TENTATIVAS_CODIGO = 5;
 
 function limparDocumento(documento) {
     if (!documento) return "";
     return String(documento).replace(/\D/g, "");
+}
+
+function gerarCodigoVerificacao() {
+    return String(crypto.randomInt(100000, 1000000));
+}
+
+function gerarTokenCliente(cliente) {
+    return jwt.sign(
+        {
+            id: cliente.id,
+            tipo: "CLIENTE",
+        },
+        process.env.JWT_SECRET,
+        {
+            expiresIn: "1d",
+        }
+    );
+}
+
+function dadosPublicosCliente(cliente) {
+    return {
+        id: cliente.id,
+        nome: cliente.nome,
+        cpf_cnpj: cliente.cpf_cnpj,
+        email: cliente.email,
+        telefone: cliente.telefone,
+    };
+}
+
+async function localizarClientePorDocumento(cpfCnpj) {
+    const documentoDigitado = limparDocumento(cpfCnpj);
+    if (!documentoDigitado) return null;
+
+    const clientes = await Cliente.findAll();
+
+    return clientes.find((item) => {
+        return limparDocumento(item.cpf_cnpj) === documentoDigitado;
+    }) || null;
+}
+
+async function enviarNovoCodigo(cliente) {
+    if (!cliente.email) {
+        const erro = new Error("Este cliente não possui e-mail cadastrado.");
+        erro.status = 400;
+        throw erro;
+    }
+
+    if (cliente.codigo_verificacao_enviado_em) {
+        const segundosDesdeEnvio = Math.floor(
+            (Date.now() - new Date(cliente.codigo_verificacao_enviado_em).getTime()) / 1000
+        );
+
+        if (segundosDesdeEnvio < 60) {
+            const erro = new Error(`Aguarde ${60 - segundosDesdeEnvio}s antes de solicitar outro código.`);
+            erro.status = 429;
+            throw erro;
+        }
+    }
+
+    const codigo = gerarCodigoVerificacao();
+    const hash = await bcrypt.hash(codigo, 10);
+    const agora = new Date();
+    const expiraEm = new Date(agora.getTime() + CODIGO_EXPIRACAO_MINUTOS * 60 * 1000);
+
+    await cliente.update({
+        codigo_verificacao_hash: hash,
+        codigo_verificacao_expira_em: expiraEm,
+        codigo_verificacao_tentativas: 0,
+        codigo_verificacao_enviado_em: agora,
+    });
+
+    try {
+        await enviarCodigoVerificacao({
+            destinatario: cliente.email,
+            nome: cliente.nome,
+            codigo,
+        });
+    } catch (error) {
+        await cliente.update({
+            codigo_verificacao_hash: null,
+            codigo_verificacao_expira_em: null,
+            codigo_verificacao_tentativas: 0,
+            codigo_verificacao_enviado_em: null,
+        });
+        throw error;
+    }
 }
 
 async function loginClienteCpf(req, res) {
@@ -29,13 +122,7 @@ async function loginClienteCpf(req, res) {
             });
         }
 
-        const documentoDigitado = limparDocumento(cpf_cnpj);
-
-        const clientes = await Cliente.findAll();
-
-        const cliente = clientes.find((item) => {
-            return limparDocumento(item.cpf_cnpj) === documentoDigitado;
-        });
+        const cliente = await localizarClientePorDocumento(cpf_cnpj);
 
         if (!cliente) {
             return res.status(404).json({
@@ -43,34 +130,112 @@ async function loginClienteCpf(req, res) {
             });
         }
 
-        const token = jwt.sign(
-            {
-                id: cliente.id,
-                tipo: "CLIENTE",
-            },
-            process.env.JWT_SECRET,
-            {
-                expiresIn: "1d",
-            }
-        );
+        await enviarNovoCodigo(cliente);
 
         return res.status(200).json({
-            mensagem: "Login do cliente realizado com sucesso.",
-            token,
+            mensagem: "Código de verificação enviado para o e-mail cadastrado.",
+            requer_verificacao: true,
             cliente: {
-                id: cliente.id,
                 nome: cliente.nome,
-                cpf_cnpj: cliente.cpf_cnpj,
-                email: cliente.email,
-                telefone: cliente.telefone,
+                email_mascarado: mascararEmail(cliente.email),
             },
         });
     } catch (error) {
+        return res.status(error.status || 500).json({
+            mensagem: error.status ? error.message : "Erro ao solicitar código de verificação.",
+            erro: error.status ? undefined : error.message,
+        });
+    }
+}
+
+async function verificarCodigoCliente(req, res) {
+    try {
+        const { cpf_cnpj, codigo } = req.body;
+
+        if (!cpf_cnpj || !codigo) {
+            return res.status(400).json({
+                mensagem: "CPF/CNPJ e código de verificação são obrigatórios.",
+            });
+        }
+
+        const cliente = await localizarClientePorDocumento(cpf_cnpj);
+
+        if (!cliente) {
+            return res.status(404).json({
+                mensagem: "Cliente não encontrado com este CPF/CNPJ.",
+            });
+        }
+
+        if (!cliente.codigo_verificacao_hash || !cliente.codigo_verificacao_expira_em) {
+            return res.status(400).json({
+                mensagem: "Não há um código de verificação válido. Solicite um novo código.",
+            });
+        }
+
+        if (new Date(cliente.codigo_verificacao_expira_em).getTime() < Date.now()) {
+            await cliente.update({
+                codigo_verificacao_hash: null,
+                codigo_verificacao_expira_em: null,
+                codigo_verificacao_tentativas: 0,
+            });
+
+            return res.status(400).json({
+                mensagem: "O código de verificação expirou. Solicite um novo código.",
+            });
+        }
+
+        if (Number(cliente.codigo_verificacao_tentativas || 0) >= MAX_TENTATIVAS_CODIGO) {
+            return res.status(429).json({
+                mensagem: "Limite de tentativas atingido. Solicite um novo código.",
+            });
+        }
+
+        const codigoValido = await bcrypt.compare(
+            String(codigo).trim(),
+            cliente.codigo_verificacao_hash
+        );
+
+        if (!codigoValido) {
+            const tentativas = Number(cliente.codigo_verificacao_tentativas || 0) + 1;
+            await cliente.update({
+                codigo_verificacao_tentativas: tentativas,
+            });
+
+            return res.status(401).json({
+                mensagem:
+                    tentativas >= MAX_TENTATIVAS_CODIGO
+                        ? "Código inválido. O limite de tentativas foi atingido; solicite um novo código."
+                        : `Código inválido. Restam ${MAX_TENTATIVAS_CODIGO - tentativas} tentativa(s).`,
+            });
+        }
+
+        await cliente.update({
+            codigo_verificacao_hash: null,
+            codigo_verificacao_expira_em: null,
+            codigo_verificacao_tentativas: 0,
+        });
+
+        const token = gerarTokenCliente(cliente);
+
+        return res.status(200).json({
+            mensagem: "Acesso do cliente autorizado com sucesso.",
+            token,
+            cliente: dadosPublicosCliente(cliente),
+        });
+    } catch (error) {
         return res.status(500).json({
-            mensagem: "Erro ao realizar login do cliente.",
+            mensagem: "Erro ao verificar código de acesso.",
             erro: error.message,
         });
     }
+}
+
+function mascararEmail(email) {
+    const [usuario, dominio] = String(email || "").split("@");
+    if (!usuario || !dominio) return "e-mail cadastrado";
+
+    const inicio = usuario.slice(0, Math.min(2, usuario.length));
+    return `${inicio}${"*".repeat(Math.max(1, usuario.length - inicio.length))}@${dominio}`;
 }
 
 async function minhaAreaCliente(req, res) {
@@ -78,58 +243,26 @@ async function minhaAreaCliente(req, res) {
         const cliente = req.cliente;
 
         const vinculos = await VeiculoCliente.findAll({
-            where: {
-                cliente_id: cliente.id,
-            },
-            include: [
-                {
-                    model: Veiculo,
-                    as: "veiculo",
-                },
-            ],
+            where: { cliente_id: cliente.id },
+            include: [{ model: Veiculo, as: "veiculo" }],
             order: [["id", "DESC"]],
         });
 
-        const veiculos = vinculos
-            .map((vinculo) => vinculo.veiculo)
-            .filter((veiculo) => veiculo);
+        const veiculos = vinculos.map((vinculo) => vinculo.veiculo).filter(Boolean);
 
         const ordens = await OrdemServico.findAll({
-            where: {
-                cliente_id: cliente.id,
-            },
+            where: { cliente_id: cliente.id },
             include: [
-                {
-                    model: Cliente,
-                    as: "cliente",
-                },
-                {
-                    model: Veiculo,
-                    as: "veiculo",
-                },
-                {
-                    model: FotoVistoria,
-                    as: "fotos_vistoria",
-                },
-                {
-                    model: PecaOS,
-                    as: "pecas_os",
-                    include: [{ model: Pecas, as: "peca" }],
-                },
-                {
-                    model: ServicoOS,
-                    as: "servicos_os",
-                    include: [{ model: Servico, as: "servico" }],
-                },
+                { model: Cliente, as: "cliente" },
+                { model: Veiculo, as: "veiculo" },
+                { model: FotoVistoria, as: "fotos_vistoria" },
+                { model: PecaOS, as: "pecas_os", include: [{ model: Pecas, as: "peca" }] },
+                { model: ServicoOS, as: "servicos_os", include: [{ model: Servico, as: "servico" }] },
             ],
             order: [["id", "DESC"]],
         });
 
-        return res.status(200).json({
-            cliente,
-            veiculos,
-            ordens,
-        });
+        return res.status(200).json({ cliente, veiculos, ordens });
     } catch (error) {
         return res.status(500).json({
             mensagem: "Erro ao carregar área do cliente.",
@@ -180,9 +313,7 @@ async function responderOrcamento(req, res) {
                 observacao_cliente: observacao,
                 data_resposta_orcamento: new Date(),
                 status: aprovado ? "EM_ANDAMENTO" : "CANCELADA",
-                motivo_cancelamento: aprovado
-                    ? null
-                    : `Orçamento reprovado pelo cliente${observacao ? `: ${observacao}` : "."}`,
+                motivo_cancelamento: aprovado ? null : `Orçamento reprovado pelo cliente${observacao ? `: ${observacao}` : "."}`,
             },
             { transaction }
         );
@@ -205,11 +336,10 @@ async function responderOrcamento(req, res) {
         });
 
         await transaction.commit();
+        emitirOrdemAtualizada(ordem);
 
         return res.status(200).json({
-            mensagem: aprovado
-                ? "Orçamento aprovado com sucesso."
-                : "Orçamento reprovado com sucesso.",
+            mensagem: aprovado ? "Orçamento aprovado com sucesso." : "Orçamento reprovado com sucesso.",
             ordem,
         });
     } catch (error) {
@@ -220,6 +350,7 @@ async function responderOrcamento(req, res) {
 
 module.exports = {
     loginClienteCpf,
+    verificarCodigoCliente,
     minhaAreaCliente,
     responderOrcamento,
 };

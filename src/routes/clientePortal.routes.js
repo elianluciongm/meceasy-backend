@@ -4,6 +4,7 @@ const autenticarCliente = require("../middleware/clienteAuth.middleware");
 
 const {
     loginClienteCpf,
+    verificarCodigoCliente,
     minhaAreaCliente,
     responderOrcamento,
 } = require("../controllers/clientePortal.controller");
@@ -11,6 +12,7 @@ const {
 const router = express.Router();
 
 router.post("/login", loginClienteCpf);
+router.post("/verificar-codigo", verificarCodigoCliente);
 
 router.get("/minha-area", autenticarCliente, minhaAreaCliente);
 
