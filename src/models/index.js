@@ -12,12 +12,24 @@ const PecaOS = require("./PecaOS");
 const ServicoOS = require("./ServicoOS");
 const LogOS = require("./LogOS");
 const LogPeca = require("./LogPeca");
+const ClientePushSubscription = require("./ClientePushSubscription");
 
 // Cliente <-> Veículo (histórico de posse)
 Cliente.hasMany(VeiculoCliente, { foreignKey: "cliente_id", as: "veiculo_cliente" });
 VeiculoCliente.belongsTo(Cliente, { foreignKey: "cliente_id", as: "cliente" });
 Veiculo.hasMany(VeiculoCliente, { foreignKey: "veiculo_id", as: "veiculo_cliente" });
 VeiculoCliente.belongsTo(Veiculo, { foreignKey: "veiculo_id", as: "veiculo" });
+
+// Push notifications do cliente
+Cliente.hasMany(ClientePushSubscription, {
+    foreignKey: "cliente_id",
+    as: "push_subscriptions",
+    onDelete: "CASCADE",
+});
+ClientePushSubscription.belongsTo(Cliente, {
+    foreignKey: "cliente_id",
+    as: "cliente",
+});
 
 // Ordem de serviço
 Cliente.hasMany(OrdemServico, { foreignKey: "cliente_id", as: "ordens_servico" });
@@ -71,4 +83,5 @@ module.exports = {
     ServicoOS,
     LogOS,
     LogPeca,
+    ClientePushSubscription,
 };

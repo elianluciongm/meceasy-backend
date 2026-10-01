@@ -17,6 +17,12 @@ const {
 const { registrarLogOS, liberarEstoqueDaOrdem } = require("../services/ordemServico.service");
 const { enviarCodigoVerificacao } = require("../services/email.service");
 const { emitirOrdemAtualizada } = require("../socket");
+const {
+    obterChavePublicaVapid,
+    salvarAssinatura,
+    removerAssinatura,
+    enviarNotificacaoOrcamento,
+} = require("../services/push.service");
 
 const CODIGO_EXPIRACAO_MINUTOS = 10;
 const MAX_TENTATIVAS_CODIGO = 5;
@@ -238,6 +244,54 @@ function mascararEmail(email) {
     return `${inicio}${"*".repeat(Math.max(1, usuario.length - inicio.length))}@${dominio}`;
 }
 
+async function obterChavePublicaPush(req, res) {
+    const publicKey = obterChavePublicaVapid();
+
+    if (!publicKey) {
+        return res.status(503).json({
+            mensagem: "Notificações do navegador ainda não estão configuradas.",
+        });
+    }
+
+    return res.status(200).json({ publicKey });
+}
+
+async function cadastrarAssinaturaPush(req, res) {
+    try {
+        const subscription = req.body?.subscription;
+        const registro = await salvarAssinatura(
+            req.cliente.id,
+            subscription,
+            req.headers["user-agent"] || null
+        );
+
+        return res.status(201).json({
+            mensagem: "Notificações do navegador ativadas com sucesso.",
+            id: registro.id,
+        });
+    } catch (error) {
+        return res.status(error.status || 500).json({
+            mensagem: error.status ? error.message : "Erro ao ativar notificações do navegador.",
+            erro: error.status ? undefined : error.message,
+        });
+    }
+}
+
+async function removerAssinaturaPush(req, res) {
+    try {
+        await removerAssinatura(req.cliente.id, req.body?.endpoint);
+
+        return res.status(200).json({
+            mensagem: "Assinatura de notificações removida com sucesso.",
+        });
+    } catch (error) {
+        return res.status(500).json({
+            mensagem: "Erro ao remover assinatura de notificações.",
+            erro: error.message,
+        });
+    }
+}
+
 async function minhaAreaCliente(req, res) {
     try {
         const cliente = req.cliente;
@@ -337,6 +391,9 @@ async function responderOrcamento(req, res) {
 
         await transaction.commit();
         emitirOrdemAtualizada(ordem);
+        enviarNotificacaoOrcamento({ ordem, aprovado }).catch((error) => {
+            console.error("[PUSH] Erro ao notificar resposta do orçamento:", error.message);
+        });
 
         return res.status(200).json({
             mensagem: aprovado ? "Orçamento aprovado com sucesso." : "Orçamento reprovado com sucesso.",
@@ -353,4 +410,7 @@ module.exports = {
     verificarCodigoCliente,
     minhaAreaCliente,
     responderOrcamento,
+    obterChavePublicaPush,
+    cadastrarAssinaturaPush,
+    removerAssinaturaPush,
 };

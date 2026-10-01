@@ -19,6 +19,7 @@ const {
     liberarEstoqueDaOrdem,
 } = require("../services/ordemServico.service");
 const { emitirOrdemAtualizada } = require("../socket");
+const { enviarNotificacaoStatusOS } = require("../services/push.service");
 
 const STATUS_VALIDOS = [
     "PENDENTE",
@@ -359,6 +360,12 @@ async function atualizarOrdemServico(req, res) {
 
         if (dados.status !== undefined || dados.status_orcamento !== undefined || alterouDadosGerais) {
             emitirOrdemAtualizada(ordemCompleta);
+        }
+
+        if (dados.status && dados.status !== antes.status) {
+            enviarNotificacaoStatusOS(ordemCompleta).catch((error) => {
+                console.error("[PUSH] Erro ao notificar mudança de status da OS:", error.message);
+            });
         }
 
         return res.status(200).json({ mensagem: "Ordem de serviço atualizada com sucesso.", ordem_servico: ordemCompleta });

@@ -5,6 +5,7 @@ const app = require("./src/app");
 const { sequelize } = require("./src/models");
 const { inicializarSocket } = require("./src/socket");
 const { verificarConfiguracaoEmail } = require("./src/services/email.service");
+const { verificarConfiguracaoPush } = require("./src/services/push.service");
 
 const PORT = process.env.PORT || 3000;
 const httpServer = http.createServer(app);
@@ -17,6 +18,7 @@ async function iniciarServidor() {
     console.log("Conexão com PostgreSQL realizada com sucesso!");
 
     await verificarConfiguracaoEmail();
+    verificarConfiguracaoPush();
 
     httpServer.listen(PORT, () => {
         console.log(`MecEasy API rodando em http://localhost:${PORT}`);

@@ -7,6 +7,9 @@ const {
     verificarCodigoCliente,
     minhaAreaCliente,
     responderOrcamento,
+    obterChavePublicaPush,
+    cadastrarAssinaturaPush,
+    removerAssinaturaPush,
 } = require("../controllers/clientePortal.controller");
 
 const router = express.Router();
@@ -15,6 +18,10 @@ router.post("/login", loginClienteCpf);
 router.post("/verificar-codigo", verificarCodigoCliente);
 
 router.get("/minha-area", autenticarCliente, minhaAreaCliente);
+
+router.get("/push/vapid-public-key", autenticarCliente, obterChavePublicaPush);
+router.post("/push/subscribe", autenticarCliente, cadastrarAssinaturaPush);
+router.delete("/push/subscribe", autenticarCliente, removerAssinaturaPush);
 
 router.patch(
     "/ordens/:id/orcamento",
