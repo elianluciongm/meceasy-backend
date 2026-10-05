@@ -2,14 +2,24 @@ const router = require("express").Router();
 const autenticar = require("../middleware/auth.middleware");
 const autorizarPerfis = require("../middleware/perfil.middleware");
 const {
-    gerarPdfOrdemServico, prepararCompartilhamentoPdf, abrirPdfCompartilhado,
+    gerarPdfOrdemServico,
+    prepararCompartilhamentoPdf,
+    abrirPdfCompartilhado,
 } = require("../controllers/pdf.controller");
 
-// O link contém JWT específico para 1 OS e 1 versão do documento, válido por 30 dias.
-// Não permitir ID sequencial público: somente token assinado.
+// O documento compartilhado é acessível exclusivamente por um token assinado
+// para a OS e versão do PDF, com prazo de validade. Não expor a pasta do storage.
 router.get("/compartilhado/:token", abrirPdfCompartilhado);
-router.use(autenticar);
-router.use(autorizarPerfis("ADMINISTRADOR", "GERENTE", "MECANICO"));
-router.get("/ordem-servico/:id", gerarPdfOrdemServico);
-router.post("/ordem-servico/:id/compartilhar", prepararCompartilhamentoPdf);
+
+// Declarar os middlewares em CADA rota interna, em vez de usar router.use():
+// uma URL incorreta agora devolve 404 (não confunde com rota existente sem login).
+const autorizarEquipe = autorizarPerfis("ADMINISTRADOR", "GERENTE", "MECANICO");
+router.get("/ordem-servico/:id", autenticar, autorizarEquipe, gerarPdfOrdemServico);
+router.post(
+    "/ordem-servico/:id/compartilhar",
+    autenticar,
+    autorizarEquipe,
+    prepararCompartilhamentoPdf
+);
+
 module.exports = router;
