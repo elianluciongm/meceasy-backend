@@ -113,7 +113,7 @@ const { salvarAtomicamente, caminhoPdf } = require("../services/arquivo.service"
 const { urlPdfCompartilhado, verificarPdf } = require("../services/acessoArquivos.service");
 
 function versaoDaOS(ordem) {
-    const ms = new Date(ordem.updated_at || ordem.updatedAt || ordem.data_criacao).getTime();
+    const ms = new Date(ordem.updated_at || ordem.updatedAt || ordem.data_criacao || ordem.created_at).getTime();
     if (!Number.isSafeInteger(ms) || ms <= 0) throw new Error("Data de atualização da OS inválida.");
     return String(ms);
 }
@@ -258,7 +258,20 @@ async function prepararCompartilhamentoPdf(req, res) {
             validade: "30 dias",
         });
     } catch (error) {
-        return res.status(error.status || 500).json({ mensagem: error.status ? error.message : "Erro ao preparar compartilhamento do PDF." });
+        // Não registrar links/tokens nem dados do cliente. Os detalhes técnicos ficam no PM2 para diagnóstico.
+        console.error("[PDF] Falha ao preparar compartilhamento:", {
+            ordemId: req.params.id,
+            codigo: error.code || "PDF_SHARE_ERROR",
+            detalhe: error.message,
+        });
+        const problemasStorage = ["EACCES", "EPERM", "EROFS", "ENOSPC", "EDQUOT"];
+        const problemaStorage = problemasStorage.includes(error.code);
+        const mensagem = error.status
+            ? error.message
+            : problemaStorage
+                ? "Não foi possível armazenar o PDF na VPS. Verifique as permissões e o espaço da pasta privada de documentos."
+                : "Erro ao preparar compartilhamento do PDF. Consulte o log do backend (PM2).";
+        return res.status(error.status || (problemaStorage ? 503 : 500)).json({ mensagem });
     }
 }
 
