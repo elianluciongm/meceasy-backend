@@ -18,7 +18,7 @@ const {
     ajustarEstoque,
     liberarEstoqueDaOrdem,
 } = require("../services/ordemServico.service");
-const { emitirOrdemAtualizada } = require("../socket");
+const { emitirOrdemAtualizada, emitirOrdemCriada, emitirOrdemExcluida } = require("../socket");
 const { enviarNotificacaoStatusOS } = require("../services/push.service");
 
 const STATUS_VALIDOS = [
@@ -190,6 +190,7 @@ async function criarOrdemServico(req, res) {
 
         await transaction.commit();
         const ordemCompleta = await buscarCompleta(novaOrdem.id);
+        emitirOrdemCriada(ordemCompleta);
 
         return res.status(201).json({
             mensagem: "Ordem de serviço criada com sucesso.",
@@ -358,9 +359,7 @@ async function atualizarOrdemServico(req, res) {
         await transaction.commit();
         const ordemCompleta = await buscarCompleta(ordem.id);
 
-        if (dados.status !== undefined || dados.status_orcamento !== undefined || alterouDadosGerais) {
-            emitirOrdemAtualizada(ordemCompleta);
-        }
+        emitirOrdemAtualizada(ordemCompleta);
 
         if (dados.status && dados.status !== antes.status) {
             enviarNotificacaoStatusOS(ordemCompleta).catch((error) => {
@@ -410,6 +409,7 @@ async function deletarOrdemServico(req, res) {
 
         await ordem.destroy({ transaction });
         await transaction.commit();
+        emitirOrdemExcluida(ordem);
         return res.status(200).json({ mensagem: "Ordem de serviço excluída com sucesso e estoque restaurado." });
     } catch (error) {
         await transaction.rollback();

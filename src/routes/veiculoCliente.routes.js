@@ -7,6 +7,7 @@ const {
     criarVinculo,
     atualizarVinculo,
     deletarVinculo,
+    transferirVinculo,
 } = require("../controllers/veiculoCliente.controller");
 
 const router = express.Router();
@@ -16,6 +17,7 @@ router.use(autorizarPerfis("ADMINISTRADOR", "GERENTE", "MECANICO"));
 router.get("/", listarVinculos);
 router.get("/:id", buscarVinculoPorId);
 router.post("/", criarVinculo);
+router.put("/transferir/:veiculoId", transferirVinculo);
 router.put("/:id", atualizarVinculo);
 router.delete("/:id", autorizarPerfis("ADMINISTRADOR", "GERENTE"), deletarVinculo);
 

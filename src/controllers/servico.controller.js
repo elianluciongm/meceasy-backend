@@ -1,4 +1,5 @@
 const { Servico, ServicoOS } = require("../models");
+const { emitirDadosAlterados } = require("../socket");
 
 const PERFIS_CADASTRO = ["ADMINISTRADOR", "GERENTE"];
 
@@ -33,6 +34,7 @@ async function criarServico(req, res) {
             valor_base: valor,
             tempo_estimado: tempo_estimado?.trim() || null,
         });
+        emitirDadosAlterados("servicos", "criado", novoServico.id);
         return res.status(201).json({ mensagem: "Serviço cadastrado com sucesso.", servico: novoServico });
     } catch (error) {
         return res.status(500).json({ mensagem: "Erro ao criar serviço.", erro: error.message });
@@ -58,6 +60,7 @@ async function atualizarServico(req, res) {
         if (tempo_estimado !== undefined) dados.tempo_estimado = String(tempo_estimado || "").trim() || null;
 
         await servico.update(dados);
+        emitirDadosAlterados("servicos", "atualizado", servico.id);
         return res.status(200).json({ mensagem: "Serviço atualizado com sucesso.", servico });
     } catch (error) {
         return res.status(500).json({ mensagem: "Erro ao atualizar serviço.", erro: error.message });
@@ -77,6 +80,7 @@ async function deletarServico(req, res) {
         }
 
         await servico.destroy();
+        emitirDadosAlterados("servicos", "excluido", servico.id);
         return res.status(200).json({ mensagem: "Serviço excluído com sucesso." });
     } catch (error) {
         return res.status(500).json({ mensagem: "Erro ao excluir serviço.", erro: error.message });

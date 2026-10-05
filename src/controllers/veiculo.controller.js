@@ -1,4 +1,5 @@
-const { Veiculo } = require("../models");
+const { sequelize, Veiculo, VeiculoCliente, OrdemServico } = require("../models");
+const { emitirDadosAlterados } = require("../socket");
 
 async function listarVeiculos(req, res) {
     try {
@@ -62,6 +63,7 @@ async function criarVeiculo(req, res) {
             observacoes,
         });
 
+        emitirDadosAlterados("veiculos", "criado", novoVeiculo.id);
         return res.status(201).json({
             mensagem: "Veículo cadastrado com sucesso.",
             veiculo: novoVeiculo,
@@ -93,6 +95,7 @@ async function atualizarVeiculo(req, res) {
             observacoes,
         });
 
+        emitirDadosAlterados("veiculos", "atualizado", veiculo.id);
         return res.status(200).json({
             mensagem: "Veículo atualizado com sucesso.",
             veiculo,
@@ -106,27 +109,38 @@ async function atualizarVeiculo(req, res) {
 }
 
 async function deletarVeiculo(req, res) {
+    const transaction = await sequelize.transaction();
     try {
-        const { id } = req.params;
-
-        const veiculo = await Veiculo.findByPk(id);
-
+        const veiculo = await Veiculo.findByPk(req.params.id, {
+            transaction,
+            lock: transaction.LOCK.UPDATE,
+        });
         if (!veiculo) {
-            return res.status(404).json({
-                mensagem: "Veículo não encontrado.",
+            await transaction.rollback();
+            return res.status(404).json({ mensagem: "Veículo não encontrado." });
+        }
+
+        const possuiOS = await OrdemServico.count({ where: { veiculo_id: veiculo.id }, transaction });
+        if (possuiOS) {
+            await transaction.rollback();
+            return res.status(409).json({
+                mensagem: "Não é possível excluir este veículo: há ordens de serviço vinculadas. O histórico do veículo deve ser preservado.",
             });
         }
 
-        await veiculo.destroy();
-
-        return res.status(200).json({
-            mensagem: "Veículo deletado com sucesso.",
-        });
+        await VeiculoCliente.destroy({ where: { veiculo_id: veiculo.id }, transaction });
+        await veiculo.destroy({ transaction });
+        await transaction.commit();
+        emitirDadosAlterados("veiculos", "excluido", veiculo.id);
+        emitirDadosAlterados("vinculos", "atualizados", veiculo.id);
+        return res.status(200).json({ mensagem: "Veículo excluído com sucesso." });
     } catch (error) {
-        return res.status(500).json({
-            mensagem: "Erro ao deletar veículo.",
-            erro: error.message,
-        });
+        if (!transaction.finished) await transaction.rollback();
+        if (error.name === "SequelizeForeignKeyConstraintError") {
+            return res.status(409).json({ mensagem: "Não é possível excluir este veículo porque existem registros associados." });
+        }
+        console.error("Erro ao excluir veículo:", error);
+        return res.status(500).json({ mensagem: "Erro ao excluir veículo." });
     }
 }
 

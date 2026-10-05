@@ -1,5 +1,6 @@
 const { sequelize, Pecas, PecaOS, LogPeca, Usuario, OrdemServico } = require("../models");
 const { registrarMovimentacaoPeca } = require("../services/ordemServico.service");
+const { emitirDadosAlterados } = require("../socket");
 
 async function listarPecas(req, res) {
     try {
@@ -51,6 +52,7 @@ async function criarPeca(req, res) {
         }
 
         await transaction.commit();
+        emitirDadosAlterados("pecas", "criada", novaPeca.id);
         return res.status(201).json({ mensagem: "Peça cadastrada com sucesso.", peca: novaPeca });
     } catch (error) {
         await transaction.rollback();
@@ -69,6 +71,7 @@ async function atualizarPeca(req, res) {
         }
 
         await peca.update({ nome: nome !== undefined ? String(nome).trim() : peca.nome });
+        emitirDadosAlterados("pecas", "atualizada", peca.id);
         return res.status(200).json({
             mensagem: "Peça atualizada com sucesso. Para alterar o estoque, utilize uma movimentação de entrada ou saída.",
             peca,
@@ -129,6 +132,7 @@ async function registrarMovimentacao(req, res) {
         });
 
         await transaction.commit();
+        emitirDadosAlterados("pecas", "estoque", peca.id);
         return res.status(201).json({
             mensagem: `${tipoNormalizado === "ENTRADA" ? "Entrada" : "Saída"} registrada com sucesso.`,
             peca,
@@ -171,6 +175,7 @@ async function deletarPeca(req, res) {
         }
 
         await peca.destroy();
+        emitirDadosAlterados("pecas", "excluida", peca.id);
         return res.status(200).json({ mensagem: "Peça excluída com sucesso." });
     } catch (error) {
         return res.status(500).json({ mensagem: "Erro ao excluir peça.", erro: error.message });

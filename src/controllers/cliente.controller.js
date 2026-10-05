@@ -1,4 +1,5 @@
-const { Cliente } = require("../models");
+const { sequelize, Cliente, OrdemServico, VeiculoCliente, ClientePushSubscription } = require("../models");
+const { emitirDadosAlterados } = require("../socket");
 
 async function listarClientes(req, res) {
     try {
@@ -63,6 +64,7 @@ async function criarCliente(req, res) {
             telefone,
         });
 
+        emitirDadosAlterados("clientes", "criado", novoCliente.id);
         return res.status(201).json({
             mensagem: "Cliente cadastrado com sucesso.",
             cliente: novoCliente,
@@ -95,6 +97,7 @@ async function atualizarCliente(req, res) {
             telefone,
         });
 
+        emitirDadosAlterados("clientes", "atualizado", cliente.id);
         return res.status(200).json({
             mensagem: "Cliente atualizado com sucesso.",
             cliente,
@@ -108,27 +111,41 @@ async function atualizarCliente(req, res) {
 }
 
 async function deletarCliente(req, res) {
+    const transaction = await sequelize.transaction();
     try {
-        const { id } = req.params;
-
-        const cliente = await Cliente.findByPk(id);
-
+        const cliente = await Cliente.findByPk(req.params.id, {
+            transaction,
+            lock: transaction.LOCK.UPDATE,
+        });
         if (!cliente) {
-            return res.status(404).json({
-                mensagem: "Cliente não encontrado.",
+            await transaction.rollback();
+            return res.status(404).json({ mensagem: "Cliente não encontrado." });
+        }
+
+        // Uma OS deve continuar apontando para o cliente original (RF07/RF19/RF21).
+        const possuiOS = await OrdemServico.count({ where: { cliente_id: cliente.id }, transaction });
+        if (possuiOS) {
+            await transaction.rollback();
+            return res.status(409).json({
+                mensagem: "Não é possível excluir este cliente: há ordens de serviço vinculadas. Mantenha o cadastro para preservar o histórico de atendimentos.",
             });
         }
 
-        await cliente.destroy();
-
-        return res.status(200).json({
-            mensagem: "Cliente deletado com sucesso.",
-        });
+        // Para cadastros sem atendimentos, remove dependências que causavam erro de FK.
+        await ClientePushSubscription.destroy({ where: { cliente_id: cliente.id }, transaction });
+        await VeiculoCliente.destroy({ where: { cliente_id: cliente.id }, transaction });
+        await cliente.destroy({ transaction });
+        await transaction.commit();
+        emitirDadosAlterados("clientes", "excluido", cliente.id);
+        emitirDadosAlterados("vinculos", "atualizados", cliente.id);
+        return res.status(200).json({ mensagem: "Cliente excluído com sucesso." });
     } catch (error) {
-        return res.status(500).json({
-            mensagem: "Erro ao deletar cliente.",
-            erro: error.message,
-        });
+        if (!transaction.finished) await transaction.rollback();
+        if (error.name === "SequelizeForeignKeyConstraintError") {
+            return res.status(409).json({ mensagem: "Não é possível excluir este cliente porque existem registros associados." });
+        }
+        console.error("Erro ao excluir cliente:", error);
+        return res.status(500).json({ mensagem: "Erro ao excluir cliente." });
     }
 }
 

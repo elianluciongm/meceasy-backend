@@ -1,6 +1,7 @@
 const bcrypt = require("bcrypt");
 const { Op, fn, col, where } = require("sequelize");
-const { Usuario } = require("../models");
+const { Usuario, OrdemServico } = require("../models");
+const { emitirDadosAlterados } = require("../socket");
 
 const PERFIS_VALIDOS = ["ADMINISTRADOR", "GERENTE", "MECANICO"];
 
@@ -90,6 +91,7 @@ async function criarUsuario(req, res) {
             updated_at: novoUsuario.updated_at,
         };
 
+        emitirDadosAlterados("usuarios", "criado", novoUsuario.id);
         return res.status(201).json({
             mensagem: "Usuário cadastrado com sucesso.",
             usuario: usuarioSemSenha,
@@ -163,6 +165,7 @@ async function atualizarUsuario(req, res) {
             updated_at: usuarioEncontrado.updated_at,
         };
 
+        emitirDadosAlterados("usuarios", "atualizado", usuarioEncontrado.id);
         return res.status(200).json({
             mensagem: "Usuário atualizado com sucesso.",
             usuario: usuarioSemSenha,
@@ -187,12 +190,23 @@ async function deletarUsuario(req, res) {
             });
         }
 
+        if (Number(usuario.id) === Number(req.usuario?.id)) {
+            return res.status(409).json({ mensagem: "Não é permitido excluir o próprio usuário conectado." });
+        }
+        const possuiOS = await OrdemServico.count({ where: { usuario_id: usuario.id } });
+        if (possuiOS) {
+            return res.status(409).json({ mensagem: "Não é possível excluir este usuário: existem ordens de serviço sob sua responsabilidade. Preserve o histórico da oficina." });
+        }
         await usuario.destroy();
+        emitirDadosAlterados("usuarios", "excluido", usuario.id);
 
         return res.status(200).json({
             mensagem: "Usuário deletado com sucesso.",
         });
     } catch (error) {
+        if (error.name === "SequelizeForeignKeyConstraintError") {
+            return res.status(409).json({ mensagem: "Este usuário possui registros associados e não pode ser excluído." });
+        }
         return res.status(500).json({
             mensagem: "Erro ao deletar usuário.",
             erro: error.message,
