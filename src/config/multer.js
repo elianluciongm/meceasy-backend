@@ -1,42 +1,15 @@
 const multer = require("multer");
-const path = require("path");
-const fs = require("fs");
 
-const pastaUploads = path.resolve(__dirname, "../uploads/vistorias");
-
-if (!fs.existsSync(pastaUploads)) {
-    fs.mkdirSync(pastaUploads, { recursive: true });
-}
-
-const storage = multer.diskStorage({
-    destination: (req, file, cb) => {
-        cb(null, pastaUploads);
-    },
-
-    filename: (req, file, cb) => {
-        const extensao = path.extname(file.originalname);
-        const nomeArquivo = `${Date.now()}-${Math.round(Math.random() * 1e9)}${extensao}`;
-
-        cb(null, nomeArquivo);
-    },
-});
-
-const fileFilter = (req, file, cb) => {
-    const tiposPermitidos = ["image/jpeg", "image/png", "image/jpg", "image/webp"];
-
-    if (tiposPermitidos.includes(file.mimetype)) {
+// A foto só é persistida depois da validação da OS e da otimização no controller.
+// memoryStorage impede que uploads inválidos deixem arquivos órfãos no repositório.
+module.exports = multer({
+    storage: multer.memoryStorage(),
+    fileFilter: (req, file, cb) => {
+        if (!["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(file.mimetype)) {
+            const error = new Error("Use uma imagem JPG, PNG ou WebP."); error.status = 400;
+            return cb(error);
+        }
         cb(null, true);
-    } else {
-        cb(new Error("Tipo de arquivo inválido. Envie apenas imagens."), false);
-    }
-};
-
-const upload = multer({
-    storage,
-    fileFilter,
-    limits: {
-        fileSize: 5 * 1024 * 1024,
     },
+    limits: { fileSize: 15 * 1024 * 1024, files: 1 },
 });
-
-module.exports = upload;

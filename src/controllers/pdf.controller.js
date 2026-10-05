@@ -108,16 +108,17 @@ async function buscarOrdemComDados(id) {
     });
 }
 
-async function gerarPdfOrdemServico(req, res) {
-    try {
-        const ordem = await buscarOrdemComDados(req.params.id);
-        if (!ordem) return res.status(404).json({ mensagem: "Ordem de serviço não encontrada." });
+const fsp = require("node:fs/promises");
+const { salvarAtomicamente, caminhoPdf } = require("../services/arquivo.service");
+const { urlPdfCompartilhado, verificarPdf } = require("../services/acessoArquivos.service");
 
-        const doc = new PDFDocument({ size: "A4", margin: 50, bufferPages: true });
-        res.setHeader("Content-Type", "application/pdf");
-        res.setHeader("Content-Disposition", `inline; filename=ordem-servico-${ordem.id}.pdf`);
-        doc.pipe(res);
+function versaoDaOS(ordem) {
+    const ms = new Date(ordem.updated_at || ordem.updatedAt || ordem.data_criacao).getTime();
+    if (!Number.isSafeInteger(ms) || ms <= 0) throw new Error("Data de atualização da OS inválida.");
+    return String(ms);
+}
 
+function escreverConteudoPdf(doc, ordem) {
         doc.rect(0, 0, 595.28, 100).fill("#0454a4");
         doc.font("Helvetica-Bold").fontSize(25).fillColor("#ffffff").text("MecEasy", 50, 28);
         doc.font("Helvetica").fontSize(10).fillColor("#dbeafe").text("Sistema de Gestão de Oficina Mecânica", 50, 60);
@@ -210,10 +211,85 @@ async function gerarPdfOrdemServico(req, res) {
             doc.text(`Página ${i + 1} de ${range.count}`, 455, 802, { width: 90, align: "right" });
         }
 
-        doc.end();
+}
+
+function gerarPdfBuffer(ordem) {
+    return new Promise((resolve, reject) => {
+        const doc = new PDFDocument({ size: "A4", margin: 50, bufferPages: true, compress: true });
+        const blocos = [];
+        doc.on("data", (bloco) => blocos.push(bloco));
+        doc.on("error", reject);
+        doc.on("end", () => resolve(Buffer.concat(blocos)));
+        try { escreverConteudoPdf(doc, ordem); doc.end(); } catch (error) { reject(error); }
+    });
+}
+
+// Um arquivo por versão da OS; o PDF é texto/vetor, sem rasterizar ou reduzir legibilidade.
+async function persistirPdfOrdemServico(id) {
+    const ordem = await buscarOrdemComDados(id);
+    if (!ordem) { const e = new Error("Ordem de serviço não encontrada."); e.status = 404; throw e; }
+    const versao = versaoDaOS(ordem);
+    const arquivo = caminhoPdf(ordem.id, versao);
+    if (!arquivo) throw new Error("Identificação do documento inválida.");
+    try { await fsp.access(arquivo); }
+    catch { await salvarAtomicamente(arquivo, await gerarPdfBuffer(ordem)); }
+    return { ordem, versao, arquivo };
+}
+
+async function gerarPdfOrdemServico(req, res) {
+    try {
+        const ordem = await buscarOrdemComDados(req.params.id);
+        if (!ordem) return res.status(404).json({ mensagem: "Ordem de serviço não encontrada." });
+        const pdf = await gerarPdfBuffer(ordem);
+        res.set({ "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="ordem-servico-${ordem.id}.pdf"`, "Cache-Control": "private, no-store" });
+        return res.send(pdf);
     } catch (error) {
-        return res.status(500).json({ mensagem: "Erro ao gerar PDF da ordem de serviço.", erro: error.message });
+        console.error("[PDF] Erro de geração:", error.message);
+        return res.status(500).json({ mensagem: "Erro ao gerar PDF da ordem de serviço." });
     }
 }
 
-module.exports = { gerarPdfOrdemServico };
+async function prepararCompartilhamentoPdf(req, res) {
+    try {
+        const { ordem, versao } = await persistirPdfOrdemServico(req.params.id);
+        return res.status(200).json({
+            mensagem: "Link temporário criado. O envio pelo WhatsApp é confirmado pelo funcionário.",
+            url: urlPdfCompartilhado(ordem.id, versao),
+            validade: "30 dias",
+        });
+    } catch (error) {
+        return res.status(error.status || 500).json({ mensagem: error.status ? error.message : "Erro ao preparar compartilhamento do PDF." });
+    }
+}
+
+async function abrirPdfCompartilhado(req, res) {
+    let claims;
+    try { claims = verificarPdf(req.params.token); }
+    catch { return res.status(403).json({ mensagem: "Link do documento inválido ou expirado. Solicite outro à oficina." }); }
+    try {
+        const ordem = await OrdemServico.findByPk(claims.ordemId);
+        if (!ordem || versaoDaOS(ordem) !== claims.versao) {
+            return res.status(410).json({ mensagem: "Este documento foi substituído ou não está mais disponível. Peça um novo link à oficina." });
+        }
+        const arquivo = caminhoPdf(claims.ordemId, claims.versao);
+        if (!arquivo) return res.status(404).json({ mensagem: "Documento não encontrado." });
+        await fsp.access(arquivo);
+        res.set({
+            "Content-Type": "application/pdf",
+            "Content-Disposition": `inline; filename="ordem-servico-${ordem.id}.pdf"`,
+            "Cache-Control": "private, no-store",
+            "Referrer-Policy": "no-referrer",
+            "X-Robots-Tag": "noindex, nofollow",
+        });
+        return res.sendFile(arquivo);
+    } catch (error) {
+        if (error.code === "ENOENT") return res.status(404).json({ mensagem: "Documento indisponível. Solicite novo link à oficina." });
+        console.error("[PDF] Erro ao abrir documento compartilhado:", error.message);
+        return res.status(500).json({ mensagem: "Erro ao abrir documento compartilhado." });
+    }
+}
+
+module.exports = {
+    gerarPdfOrdemServico, prepararCompartilhamentoPdf, abrirPdfCompartilhado,
+    persistirPdfOrdemServico, gerarPdfBuffer, versaoDaOS,
+};

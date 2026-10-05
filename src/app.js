@@ -3,7 +3,6 @@ const cors = require("cors");
 const helmet = require("helmet");
 const compression = require("compression");
 const morgan = require("morgan");
-const path = require("path");
 
 const authRoutes = require("./routes/auth.routes");
 const clienteRoutes = require("./routes/cliente.routes");
@@ -16,6 +15,7 @@ const ordemServicoRoutes = require("./routes/ordemServico.routes");
 const fotoVistoriaRoutes = require("./routes/fotoVistoria.routes");
 const clientePortalRoutes = require("./routes/clientePortal.routes");
 const pdfRoutes = require("./routes/pdf.routes");
+const midiaRoutes = require("./routes/midia.routes");
 const logRoutes = require("./routes/log.routes");
 
 const app = express();
@@ -27,12 +27,17 @@ app.use(
     })
 );
 app.use(compression());
-app.use(morgan("dev"));
+// Não registrar na VPS tokens de foto/PDF nem query strings com credenciais temporárias.
+morgan.token("rota-segura", (req) => req.path.startsWith("/pdf/compartilhado/")
+    ? "/pdf/compartilhado/[token]"
+    : req.path);
+app.use(morgan(":method :rota-segura :status :response-time ms"));
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-app.use("/uploads", express.static(path.resolve(__dirname, "uploads")));
+// O diretório público antigo foi desativado. Links de imagem exigem token assinado.
+app.use("/uploads", (req, res) => res.status(404).json({ mensagem: "Utilize a área autenticada do MecEasy para acessar as imagens." }));
 
 app.get("/", (req, res) => {
     return res.json({
@@ -49,6 +54,7 @@ app.use("/pecas", pecasRoutes);
 app.use("/servicos", servicoRoutes);
 app.use("/ordens-servico", ordemServicoRoutes);
 app.use("/fotos-vistoria", fotoVistoriaRoutes);
+app.use("/midia", midiaRoutes);
 app.use("/portal-cliente", clientePortalRoutes);
 app.use("/pdf", pdfRoutes);
 app.use("/logs", logRoutes);

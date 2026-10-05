@@ -1,3 +1,4 @@
+const { serializarFoto } = require("../services/acessoArquivos.service");
 const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcrypt");
@@ -316,7 +317,12 @@ async function minhaAreaCliente(req, res) {
             order: [["id", "DESC"]],
         });
 
-        return res.status(200).json({ cliente, veiculos, ordens });
+        const ordensSeguras = ordens.map((ordem) => {
+            const json = ordem.toJSON();
+            json.fotos_vistoria = (json.fotos_vistoria || []).map(serializarFoto);
+            return json;
+        });
+        return res.status(200).json({ cliente, veiculos, ordens: ordensSeguras });
     } catch (error) {
         return res.status(500).json({
             mensagem: "Erro ao carregar área do cliente.",

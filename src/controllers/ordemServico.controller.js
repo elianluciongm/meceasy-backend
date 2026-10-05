@@ -1,3 +1,4 @@
+const { persistirPdfOrdemServico } = require("./pdf.controller");
 const {
     sequelize,
     OrdemServico,
@@ -357,6 +358,11 @@ async function atualizarOrdemServico(req, res) {
         }
 
         await transaction.commit();
+        // Registra o documento final em armazenamento privado sem reverter OS já encerrada.
+        if (dados.status === "ENCERRADA" && antes.status !== "ENCERRADA") {
+            try { await persistirPdfOrdemServico(ordem.id); }
+            catch (pdfError) { console.error("[PDF] OS encerrada, documento pendente:", pdfError.message); }
+        }
         const ordemCompleta = await buscarCompleta(ordem.id);
 
         emitirOrdemAtualizada(ordemCompleta);
