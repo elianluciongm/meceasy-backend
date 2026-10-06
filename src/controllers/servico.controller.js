@@ -1,3 +1,4 @@
+const { Op } = require("sequelize");
 const { Servico, ServicoOS } = require("../models");
 const { emitirDadosAlterados } = require("../socket");
 
@@ -5,7 +6,10 @@ const PERFIS_CADASTRO = ["ADMINISTRADOR", "GERENTE"];
 
 async function listarServicos(req, res) {
     try {
-        const servicos = await Servico.findAll({ order: [["id", "ASC"]] });
+        const servicos = await Servico.findAll({
+            where: { descricao: { [Op.notLike]: "[Avulso] %" } },
+            order: [["id", "ASC"]],
+        });
         return res.status(200).json(servicos);
     } catch (error) {
         return res.status(500).json({ mensagem: "Erro ao listar serviços.", erro: error.message });

@@ -1,10 +1,14 @@
+const { Op } = require("sequelize");
 const { sequelize, Pecas, PecaOS, LogPeca, Usuario, OrdemServico } = require("../models");
 const { registrarMovimentacaoPeca } = require("../services/ordemServico.service");
 const { emitirDadosAlterados } = require("../socket");
 
 async function listarPecas(req, res) {
     try {
-        const pecas = await Pecas.findAll({ order: [["id", "ASC"]] });
+        const pecas = await Pecas.findAll({
+            where: { nome: { [Op.notLike]: "[Compra direta] %" } },
+            order: [["id", "ASC"]],
+        });
         return res.status(200).json(pecas);
     } catch (error) {
         return res.status(500).json({ mensagem: "Erro ao listar peças.", erro: error.message });
