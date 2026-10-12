@@ -86,7 +86,10 @@ function confirmarVersaoTokenOrcamento(dados, resumo) {
         if (dados.indicador !== indicadorVersao(versao)) throw erroLink("O orçamento foi atualizado. Peça à oficina um novo link.", 410);
         const esperado = Buffer.from(assinatura(dados.base, versao), "base64url");
         const recebido = Buffer.from(dados.assinatura, "base64url");
-        if (esperado.length !== recebido.length || !crypto.timingSafeEqual(esperado, recebido)) {
+        // base64url aceita variações no último caractere que decodificam os mesmos bytes.
+        // Exigir codificação canônica evita tokens visualmente adulterados serem aceitos.
+        if (recebido.toString("base64url") !== dados.assinatura ||
+            esperado.length !== recebido.length || !crypto.timingSafeEqual(esperado, recebido)) {
             throw erroLink("Este link de orçamento não é válido.", 403);
         }
     } else if (dados.versao !== versao) {

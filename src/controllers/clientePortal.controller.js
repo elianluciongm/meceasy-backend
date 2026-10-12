@@ -46,7 +46,7 @@ function gerarTokenCliente(cliente) {
         },
         process.env.JWT_SECRET,
         {
-            expiresIn: "1d",
+            expiresIn: "7d",
         }
     );
 }
@@ -295,13 +295,33 @@ async function removerAssinaturaPush(req, res) {
 }
 
 function serializarOrdemParaCliente(ordem) {
-    const json = typeof ordem.toJSON === "function" ? ordem.toJSON() : { ...ordem };
-    json.aprovacao_manual = (json.logs || []).some((log) => String(log.acao || "").startsWith("ORÇAMENTO APROVADO MANUALMENTE"));
-    delete json.logs;
-    delete json.observacoes; // Diagnósticos e notas de oficina nunca são dados do cliente.
-    if (!["CONCLUIDA", "ENCERRADA"].includes(json.status)) json.conclusao = null;
-    if (Array.isArray(json.fotos_vistoria)) json.fotos_vistoria = json.fotos_vistoria.map(serializarFoto);
-    return json;
+    const dados = typeof ordem.toJSON === "function" ? ordem.toJSON() : { ...ordem };
+    // Lista explícita de campos: nenhum diagnóstico, log ou anotação interna sai na API.
+    const encerrada = ["CONCLUIDA", "ENCERRADA"].includes(dados.status);
+    return {
+        id: dados.id,
+        status: dados.status,
+        status_orcamento: dados.status_orcamento,
+        solicitado: dados.solicitado,
+        conclusao: encerrada ? (dados.conclusao || null) : null,
+        data_criacao: dados.data_criacao || dados.created_at || null,
+        data_conclusao: encerrada ? dados.data_conclusao || null : null,
+        data_resposta_orcamento: dados.data_resposta_orcamento || null,
+        valor_total: dados.valor_total,
+        observacao_cliente: dados.observacao_cliente || null,
+        motivo_cancelamento: dados.status === "CANCELADA" ? dados.motivo_cancelamento || null : null,
+        aprovacao_manual: (dados.logs || []).some((log) => String(log.acao || "").startsWith("ORÇAMENTO APROVADO MANUALMENTE")),
+        veiculo: dados.veiculo ? { id: dados.veiculo.id, placa: dados.veiculo.placa, modelo: dados.veiculo.modelo } : null,
+        fotos_vistoria: (dados.fotos_vistoria || []).map(serializarFoto),
+        pecas_os: (dados.pecas_os || []).map((item) => ({
+            id: item.id, quantidade: item.quantidade, valor_unitario: item.valor_unitario,
+            peca: item.peca ? { nome: item.peca.nome } : null,
+        })),
+        servicos_os: (dados.servicos_os || []).map((item) => ({
+            id: item.id, valor_servico: item.valor_servico,
+            servico: item.servico ? { descricao: item.servico.descricao } : null,
+        })),
+    };
 }
 
 async function minhaAreaCliente(req, res) {
@@ -314,7 +334,7 @@ async function minhaAreaCliente(req, res) {
             order: [["id", "DESC"]],
         });
 
-        const veiculos = vinculos.map((vinculo) => vinculo.veiculo).filter(Boolean);
+        const veiculos = vinculos.map((vinculo) => vinculo.veiculo).filter(Boolean).map((veiculo) => ({ id: veiculo.id, placa: veiculo.placa, modelo: veiculo.modelo }));
 
         const ordens = await OrdemServico.findAll({
             where: { cliente_id: cliente.id },
@@ -330,7 +350,7 @@ async function minhaAreaCliente(req, res) {
         });
 
         const ordensSeguras = ordens.map(serializarOrdemParaCliente);
-        return res.status(200).json({ cliente, veiculos, ordens: ordensSeguras });
+        return res.status(200).json({ cliente: dadosPublicosCliente(cliente), veiculos, ordens: ordensSeguras });
     } catch (error) {
         return res.status(500).json({
             mensagem: "Erro ao carregar área do cliente.",

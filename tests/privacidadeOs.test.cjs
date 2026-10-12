@@ -176,3 +176,48 @@ test('PDF compartilhável não escreve anotações internas nem conclusão em ra
     assert.ok(res.payload instanceof Buffer, 'Link antigo deve regenerar PDF sanitizado, não enviar arquivo legado.');
     assert.doesNotMatch(res.payload.toString(), /INTERNO: falha mecânica/);
 });
+
+test('portal não envia observações internas, CPF em objetos desnecessários nem dados de estoque nos itens', () => {
+    const { controller } = moduloPortal(ordemFake('CONCLUIDA'));
+    const fake = ordemFake('CONCLUIDA');
+    fake.toJSON = () => ({
+        ...fake,
+        cliente: { cpf_cnpj: '99999999999', codigo_verificacao_hash: 'hash privado' },
+        usuario: { senha: 'segredo' },
+        veiculo: { id: 8, placa: 'ABC1234', modelo: 'Uno', observacoes: 'OBS INTERNA' },
+        pecas_os: [{ id: 1, valor_unitario: 40, quantidade: 1, saldo_estoque: 10, peca: { nome: 'Filtro', preco_custo: 9 } }],
+        servicos_os: [{ id: 2, valor_servico: 50, servico: { descricao: 'Troca', custo: 20 } }],
+    });
+    const serializado = controller.serializarOrdemParaCliente(fake);
+    assert.equal(serializado.veiculo.observacoes, undefined);
+    assert.equal(serializado.pecas_os[0].saldo_estoque, undefined);
+    assert.equal(serializado.pecas_os[0].peca.preco_custo, undefined);
+    assert.equal(serializado.cliente, undefined);
+    assert.equal(serializado.usuario, undefined);
+    assert.equal(serializado.pecas_os[0].peca.nome, 'Filtro');
+    assert.equal(serializado.servicos_os[0].servico.descricao, 'Troca');
+});
+
+test('sessão do portal vale sete dias após conferir o código, mantendo OTP de uso único', async () => {
+    let configuracao;
+    const cliente = {
+        id: 3, nome: 'Cliente', cpf_cnpj: '12345678900',
+        codigo_verificacao_hash: 'hash', codigo_verificacao_expira_em: new Date(Date.now() + 60000),
+        codigo_verificacao_tentativas: 0,
+        async update(valores) { Object.assign(this, valores); },
+    };
+    const controller = mockRequire('../src/controllers/clientePortal.controller.js', {
+        '../services/acessoArquivos.service': { serializarFoto: (foto) => foto },
+        jsonwebtoken: { sign(_dados, _secret, opcoes) { configuracao = opcoes; return 'token-7-dias'; } },
+        bcrypt: { compare: async () => true },
+        '../models': { Cliente: { findAll: async () => [cliente] } },
+        '../services/ordemServico.service': {}, '../services/email.service': {},
+        '../socket': {}, '../services/push.service': {},
+    });
+    const res = resposta();
+    await controller.verificarCodigoCliente({ body: { cpf_cnpj: cliente.cpf_cnpj, codigo: '123456' } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(configuracao.expiresIn, '7d');
+    assert.equal(res.body.token, 'token-7-dias');
+    assert.equal(cliente.codigo_verificacao_hash, null);
+});
