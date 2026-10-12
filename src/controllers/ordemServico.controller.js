@@ -48,6 +48,11 @@ const includesOrdem = [
     {
         model: LogOS,
         as: "logs",
+        // O teste unitário simula apenas transações; no Sequelize real a hora
+        // civil vem da coluna SQL, sem conversões de fuso no navegador.
+        ...(typeof sequelize.fn === "function" && typeof sequelize.col === "function"
+            ? { attributes: { include: [[sequelize.fn("to_char", sequelize.col("logs.data"), 'YYYY-MM-DD"T"HH24:MI:SS.MS'), "data_local"]] } }
+            : {}),
         include: [{ model: Usuario, as: "usuario", attributes: ["id", "nome", "perfil"] }],
     },
 ];

@@ -1,9 +1,14 @@
-const { LogOS, LogPeca, Usuario, OrdemServico, Pecas } = require("../models");
+const { LogOS, LogPeca, Usuario, OrdemServico, Pecas, sequelize } = require("../models");
+const horarioLocalSql = (modelo) => [
+    sequelize.fn("to_char", sequelize.col(`${modelo}.data`), 'YYYY-MM-DD"T"HH24:MI:SS.MS'),
+    "data_local",
+];
 
 async function listarLogs(req, res) {
     try {
         const [logsOS, logsPeca] = await Promise.all([
             LogOS.findAll({
+                attributes: { include: [horarioLocalSql("LogOS")] },
                 include: [
                     { model: Usuario, as: "usuario", attributes: ["id", "nome", "perfil"] },
                     { model: OrdemServico, as: "ordem_servico", attributes: ["id", "status"] },
@@ -11,6 +16,7 @@ async function listarLogs(req, res) {
                 order: [["data", "DESC"], ["id", "DESC"]],
             }),
             LogPeca.findAll({
+                attributes: { include: [horarioLocalSql("LogPeca")] },
                 include: [
                     { model: Usuario, as: "usuario", attributes: ["id", "nome", "perfil"] },
                     { model: OrdemServico, as: "ordem_servico", attributes: ["id", "status"] },
@@ -25,6 +31,7 @@ async function listarLogs(req, res) {
                 id: `os-${log.id}`,
                 categoria: "ORDEM_SERVICO",
                 data: log.data,
+                data_local: log.get("data_local"),
                 acao: log.acao,
                 usuario: log.usuario,
                 ordem_servico_id: log.ordem_servico_id,
@@ -35,6 +42,7 @@ async function listarLogs(req, res) {
                 id: `peca-${log.id}`,
                 categoria: "ESTOQUE",
                 data: log.data,
+                data_local: log.get("data_local"),
                 acao: `${log.tipo === "ENTRADA" ? "ENTRADA" : "SAÍDA"} DE ESTOQUE: ${log.peca?.nome || `Peça #${log.peca_id}`} - ${log.quantidade} un.`,
                 usuario: log.usuario,
                 ordem_servico_id: log.ordem_servico_id,

@@ -6,6 +6,10 @@ const {
     LogOS,
     LogPeca,
 } = require("../models");
+const { literal } = require("sequelize");
+// data é TIMESTAMP WITHOUT TIME ZONE no banco. Gravar a hora civil da oficina,
+// não o UTC do servidor, evita um deslocamento de 3h na interface.
+const horarioOficinaSql = () => literal("(CURRENT_TIMESTAMP AT TIME ZONE 'America/Sao_Paulo')");
 
 function numeroNaoNegativo(valor, nomeCampo) {
     const numero = Number(valor);
@@ -33,7 +37,7 @@ async function registrarLogOS({ ordemServicoId, usuarioId = null, acao, transact
             ordem_servico_id: ordemServicoId,
             usuario_id: usuarioId || null,
             acao,
-            data: new Date(),
+            data: horarioOficinaSql(),
         },
         { transaction }
     );
@@ -54,7 +58,7 @@ async function registrarMovimentacaoPeca({
             ordem_servico_id: ordemServicoId || null,
             tipo,
             quantidade,
-            data: new Date(),
+            data: horarioOficinaSql(),
         },
         { transaction }
     );
