@@ -7,6 +7,8 @@ const {
     Servico,
     PecaOS,
     ServicoOS,
+    LogOS,
+    Usuario,
 } = require("../models");
 
 function formatarValor(valor) {
@@ -16,6 +18,12 @@ function formatarValor(valor) {
 function formatarData(data) {
     if (!data) return "-";
     return new Date(data).toLocaleDateString("pt-BR");
+}
+
+function formatarDataHora(data) {
+    if (!data) return "-";
+    const valor = new Date(data);
+    return Number.isNaN(valor.getTime()) ? "-" : valor.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
 }
 
 function traduzirStatus(status) {
@@ -104,6 +112,11 @@ async function buscarOrdemComDados(id) {
                 as: "servicos_os",
                 include: [{ model: Servico, as: "servico" }],
             },
+            {
+                model: LogOS,
+                as: "logs",
+                include: [{ model: Usuario, as: "usuario", attributes: ["id", "nome"] }],
+            },
         ],
     });
 }
@@ -130,8 +143,8 @@ function escreverConteudoPdf(doc, ordem) {
         linhaInfo(doc, "Status da OS", traduzirStatus(ordem.status), 50, y);
         linhaInfo(doc, "Status do orçamento", traduzirStatusOrcamento(ordem.status_orcamento), 305, y);
         y += 38;
-        linhaInfo(doc, "Data de abertura", formatarData(ordem.data_criacao || ordem.created_at), 50, y);
-        linhaInfo(doc, "Data de conclusão", formatarData(ordem.data_conclusao), 305, y);
+        linhaInfo(doc, "Data de abertura", formatarDataHora(ordem.data_criacao || ordem.created_at), 50, y);
+        linhaInfo(doc, "Data de conclusão", formatarDataHora(ordem.data_conclusao), 305, y);
         y += 52;
 
         y = tituloSecao(doc, "Cliente e veículo", y);
@@ -197,11 +210,22 @@ function escreverConteudoPdf(doc, ordem) {
             y = textoGrande(doc, "Motivo do cancelamento", ordem.motivo_cancelamento || "-", y);
         }
 
-        y = tituloSecao(doc, "Resposta do cliente", y);
+        const logManual = (ordem.logs || [])
+            .filter((log) => String(log.acao || "").startsWith("ORÇAMENTO APROVADO MANUALMENTE"))
+            .sort((a, b) => new Date(b.data) - new Date(a.data))[0];
+        y = tituloSecao(doc, "Aprovação do orçamento", y);
         linhaInfo(doc, "Orçamento", traduzirStatusOrcamento(ordem.status_orcamento), 50, y);
-        linhaInfo(doc, "Data da resposta", formatarData(ordem.data_resposta_orcamento), 305, y);
+        linhaInfo(doc, "Data da resposta", formatarDataHora(ordem.data_resposta_orcamento), 305, y);
         y += 40;
-        textoGrande(doc, "Observação do cliente", ordem.observacao_cliente, y);
+        if (logManual) {
+            y = textoGrande(doc, "Forma de registro", "Aprovação manual registrada pela oficina (sem assinatura digital do cliente).", y);
+            y = textoGrande(doc, "Responsável pelo registro", logManual.usuario?.nome || "Usuário da oficina", y);
+            y = textoGrande(doc, "Confirmação registrada em", formatarDataHora(logManual.data), y);
+            y = textoGrande(doc, "Detalhes da confirmação", logManual.acao, y);
+        } else {
+            y = textoGrande(doc, "Forma de resposta", ordem.status_orcamento === "PENDENTE" ? "Aguardando resposta" : "Pelo portal do cliente", y);
+        }
+        if (ordem.observacao_cliente) textoGrande(doc, "Observação do cliente", ordem.observacao_cliente, y);
 
         const range = doc.bufferedPageRange();
         for (let i = range.start; i < range.start + range.count; i++) {

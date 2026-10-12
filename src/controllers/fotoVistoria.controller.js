@@ -40,8 +40,8 @@ async function criarFotoVistoria(req, res) {
         if (!req.file) return res.status(400).json({ mensagem: "A foto da vistoria é obrigatória." });
         const ordem = await OrdemServico.findByPk(id);
         if (!ordem) return res.status(404).json({ mensagem: "Ordem de serviço não encontrada." });
-        if (["ENCERRADA", "CANCELADA"].includes(ordem.status)) {
-            return res.status(400).json({ mensagem: "Não é permitido adicionar fotos em OS encerrada ou cancelada." });
+        if (!["PENDENTE", "ABERTA"].includes(ordem.status) || ordem.status_orcamento !== "PENDENTE") {
+            return res.status(409).json({ mensagem: "A vistoria de chegada só pode receber fotos antes da aprovação do orçamento e do início do serviço." });
         }
         arquivos = await salvarFotoVistoria(req.file.buffer, req.file.mimetype);
         const foto = await FotoVistoria.create({ caminho_arquivo: arquivos.caminho, ordem_servico_id: id });

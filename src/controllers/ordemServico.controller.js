@@ -20,7 +20,7 @@ const {
     liberarEstoqueDaOrdem,
 } = require("../services/ordemServico.service");
 const { emitirOrdemAtualizada, emitirOrdemCriada, emitirOrdemExcluida } = require("../socket");
-const { enviarNotificacaoStatusOS } = require("../services/push.service");
+const { enviarNotificacaoStatusOS, enviarNotificacaoOrcamento } = require("../services/push.service");
 
 const STATUS_VALIDOS = [
     "PENDENTE",
@@ -383,6 +383,69 @@ async function atualizarOrdemServico(req, res) {
     }
 }
 
+// Registra a autorização recebida fora do portal, reutilizando os campos e logs da OS.
+// Não simula autenticação, assinatura ou aceite digital do cliente.
+async function aprovarOrcamentoManual(req, res) {
+    const formas = {
+        PRESENCIAL: "presencialmente",
+        TELEFONE: "por telefone",
+        WHATSAPP: "por WhatsApp",
+    };
+    const { forma_confirmacao, observacao } = req.body || {};
+    if (!Object.hasOwn(formas, forma_confirmacao)) {
+        return res.status(400).json({ mensagem: "Selecione como o cliente autorizou o orçamento." });
+    }
+    if (typeof observacao !== "undefined" && typeof observacao !== "string") {
+        return res.status(400).json({ mensagem: "A observação deve ser um texto." });
+    }
+    const nota = String(observacao || "").replace(/[\r\n\t]+/g, " ").trim();
+    if (nota.length > 250) {
+        return res.status(400).json({ mensagem: "A observação deve ter até 250 caracteres." });
+    }
+
+    let transaction;
+    try {
+        transaction = await sequelize.transaction();
+        const ordem = await OrdemServico.findByPk(req.params.id, {
+            transaction,
+            lock: transaction.LOCK.UPDATE,
+        });
+        if (!ordem) throw httpError("Ordem de serviço não encontrada.", 404);
+        if (!["PENDENTE", "ABERTA"].includes(ordem.status) || ordem.status_orcamento !== "PENDENTE") {
+            throw httpError("Este orçamento não está mais aguardando aprovação. Atualize a OS antes de tentar novamente.", 409);
+        }
+        const agora = new Date();
+        await ordem.update({
+            status_orcamento: "APROVADO",
+            data_resposta_orcamento: agora,
+            status: "EM_ANDAMENTO",
+            motivo_cancelamento: null,
+        }, { transaction });
+        await registrarLogOS({
+            ordemServicoId: ordem.id,
+            usuarioId: req.usuario.id,
+            acao: `ORÇAMENTO APROVADO MANUALMENTE PELA OFICINA (confirmação ${formas[forma_confirmacao]})${nota ? `. Observação: ${nota}` : "."} Registro administrativo, sem assinatura digital do cliente.`,
+            transaction,
+        });
+        await transaction.commit();
+        const ordemCompleta = await buscarCompleta(ordem.id);
+        emitirOrdemAtualizada(ordemCompleta);
+        enviarNotificacaoOrcamento({ ordem: ordemCompleta, aprovado: true }).catch((error) => {
+            console.error("[PUSH] Falha ao informar aprovação manual:", error.message);
+        });
+        return res.status(200).json({
+            mensagem: "Aprovação manual registrada. A OS está em andamento.",
+            ordem_servico: ordemCompleta,
+        });
+    } catch (error) {
+        if (transaction && !transaction.finished) await transaction.rollback();
+        return res.status(error.status || 500).json({
+            mensagem: error.status ? error.message : "Erro ao registrar aprovação manual.",
+            erro: error.status ? undefined : error.message,
+        });
+    }
+}
+
 async function deletarOrdemServico(req, res) {
     const transaction = await sequelize.transaction();
     try {
@@ -431,5 +494,6 @@ module.exports = {
     buscarOrdemServicoPorId,
     criarOrdemServico,
     atualizarOrdemServico,
+    aprovarOrcamentoManual,
     deletarOrdemServico,
 };

@@ -14,6 +14,7 @@ const {
     Servico,
     PecaOS,
     ServicoOS,
+    LogOS,
 } = require("../models");
 const { registrarLogOS, liberarEstoqueDaOrdem } = require("../services/ordemServico.service");
 const { enviarCodigoVerificacao } = require("../services/email.service");
@@ -313,12 +314,15 @@ async function minhaAreaCliente(req, res) {
                 { model: FotoVistoria, as: "fotos_vistoria" },
                 { model: PecaOS, as: "pecas_os", include: [{ model: Pecas, as: "peca" }] },
                 { model: ServicoOS, as: "servicos_os", include: [{ model: Servico, as: "servico" }] },
+                { model: LogOS, as: "logs", attributes: ["acao"] },
             ],
             order: [["id", "DESC"]],
         });
 
         const ordensSeguras = ordens.map((ordem) => {
             const json = ordem.toJSON();
+            json.aprovacao_manual = (json.logs || []).some((log) => String(log.acao || "").startsWith("ORÇAMENTO APROVADO MANUALMENTE"));
+            delete json.logs; // Não expõe os registros administrativos internos no portal do cliente.
             json.fotos_vistoria = (json.fotos_vistoria || []).map(serializarFoto);
             return json;
         });
