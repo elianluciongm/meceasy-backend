@@ -49,14 +49,18 @@ function ordemFake(status) {
         solicitado: 'Barulho no motor', observacoes: 'DIAGNOSTICO PRIVADO DA OFICINA',
         conclusao: 'CONCLUSAO EM RASCUNHO', logs: [{ acao: 'DIAGNOSTICO PRIVADO DA OFICINA' }],
         fotos_vistoria: [{ id: 1, caminho_arquivo: '/a' }],
+        observacao_cliente: 'MENSAGEM ANTIGA DO CLIENTE',
+        motivo_cancelamento: 'Orçamento recusado: MENSAGEM ANTIGA DO CLIENTE',
     };
-    return { ...dados, toJSON() { return { id: this.id, cliente_id: this.cliente_id, status: this.status, status_orcamento: this.status_orcamento, solicitado: this.solicitado, observacoes: this.observacoes, conclusao: this.conclusao, logs: this.logs, fotos_vistoria: this.fotos_vistoria }; } };
+    return { ...dados, toJSON() { return { id: this.id, cliente_id: this.cliente_id, status: this.status, status_orcamento: this.status_orcamento, solicitado: this.solicitado, observacoes: this.observacoes, conclusao: this.conclusao, logs: this.logs, fotos_vistoria: this.fotos_vistoria, observacao_cliente: this.observacao_cliente, motivo_cancelamento: this.motivo_cancelamento }; } };
 }
 test('portal do cliente: omite anotações internas e rascunhos em qualquer etapa antes de concluir', async () => {
     for (const status of ['PENDENTE', 'ABERTA', 'EM_ANDAMENTO', 'CANCELADA']) {
         const { controller } = moduloPortal(ordemFake(status));
         const os = controller.serializarOrdemParaCliente(ordemFake(status));
         assert.equal(os.observacoes, undefined);
+        assert.equal(os.observacao_cliente, undefined);
+        assert.equal(os.motivo_cancelamento, undefined);
         assert.equal(os.logs, undefined);
         assert.equal(os.conclusao, null);
         assert.equal(os.solicitado, 'Barulho no motor');
@@ -82,6 +86,8 @@ test('GET minha-area retorna somente dados públicos de OS', async () => {
     assert.equal(os.conclusao, null);
     assert.equal(os.observacoes, undefined);
     assert.equal(os.logs, undefined);
+    assert.equal(os.observacao_cliente, undefined);
+    assert.equal(os.motivo_cancelamento, undefined);
     assert.equal(os.solicitado, 'Barulho no motor');
 });
 
@@ -95,6 +101,22 @@ test('resposta de aprovação digital também não devolve diagnóstico interno'
     assert.equal(res.body.ordem.observacoes, undefined);
     assert.equal(res.body.ordem.conclusao, null);
     assert.ok(eventos.indexOf('commit') < eventos.indexOf('socket'));
+});
+
+
+test('resposta do cliente ignora mensagem avulsa e registra somente a decisão', async () => {
+    const eventos = [];
+    const { controller } = moduloPortal(ordemFake('PENDENTE'), eventos);
+    const res = resposta();
+    await controller.responderOrcamento({
+        cliente: { id: 3 }, params: { id: 8 },
+        body: { status_orcamento: 'REPROVADO', observacao_cliente: 'Não deve mais ser enviada' },
+    }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.ordem.observacao_cliente, undefined);
+    assert.equal(res.body.ordem.motivo_cancelamento, undefined);
+    assert.equal(res.body.ordem.status, 'CANCELADA');
+    assert.ok(eventos.includes('restore'));
 });
 
 function moduloAtualizarOrdem(status = 'EM_ANDAMENTO') {

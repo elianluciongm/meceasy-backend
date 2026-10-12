@@ -308,8 +308,6 @@ function serializarOrdemParaCliente(ordem) {
         data_conclusao: encerrada ? dados.data_conclusao || null : null,
         data_resposta_orcamento: dados.data_resposta_orcamento || null,
         valor_total: dados.valor_total,
-        observacao_cliente: dados.observacao_cliente || null,
-        motivo_cancelamento: dados.status === "CANCELADA" ? dados.motivo_cancelamento || null : null,
         aprovacao_manual: (dados.logs || []).some((log) => String(log.acao || "").startsWith("ORÇAMENTO APROVADO MANUALMENTE")),
         veiculo: dados.veiculo ? { id: dados.veiculo.id, placa: dados.veiculo.placa, modelo: dados.veiculo.modelo } : null,
         fotos_vistoria: (dados.fotos_vistoria || []).map(serializarFoto),
@@ -364,7 +362,7 @@ async function responderOrcamento(req, res) {
     try {
         const cliente = req.cliente;
         const { id } = req.params;
-        const { status_orcamento, observacao_cliente } = req.body;
+        const { status_orcamento } = req.body || {};
 
         if (!["APROVADO", "REPROVADO"].includes(status_orcamento)) {
             await transaction.rollback();
@@ -393,15 +391,13 @@ async function responderOrcamento(req, res) {
         }
 
         const aprovado = status_orcamento === "APROVADO";
-        const observacao = String(observacao_cliente || "").trim() || null;
 
         await ordem.update(
             {
                 status_orcamento,
-                observacao_cliente: observacao,
                 data_resposta_orcamento: new Date(),
                 status: aprovado ? "EM_ANDAMENTO" : "CANCELADA",
-                motivo_cancelamento: aprovado ? null : `Orçamento reprovado pelo cliente${observacao ? `: ${observacao}` : "."}`,
+                motivo_cancelamento: aprovado ? null : "Orçamento recusado pelo cliente.",
             },
             { transaction }
         );
@@ -419,7 +415,7 @@ async function responderOrcamento(req, res) {
             usuarioId: null,
             acao: aprovado
                 ? "ORÇAMENTO APROVADO PELO CLIENTE."
-                : `ORÇAMENTO REPROVADO PELO CLIENTE${observacao ? `: ${observacao}` : "."}`,
+                : "ORÇAMENTO REPROVADO PELO CLIENTE.",
             transaction,
         });
 
