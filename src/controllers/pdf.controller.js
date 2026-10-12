@@ -158,10 +158,12 @@ function escreverConteudoPdf(doc, ordem) {
         linhaInfo(doc, "Modelo", ordem.veiculo?.modelo || "-", 305, y);
         y += 52;
 
-        y = tituloSecao(doc, "Diagnóstico e atendimento", y);
+        y = tituloSecao(doc, "Atendimento", y);
         y = textoGrande(doc, "Solicitação do cliente", ordem.solicitado, y);
-        y = textoGrande(doc, "Observações / diagnóstico", ordem.observacoes, y);
-        y = textoGrande(doc, "Conclusão", ordem.conclusao, y);
+        // Este mesmo PDF é compartilhável: diagnósticos e notas internos não entram no documento.
+        if (["CONCLUIDA", "ENCERRADA"].includes(ordem.status)) {
+            y = textoGrande(doc, "Conclusão", ordem.conclusao, y);
+        }
 
         y = tituloSecao(doc, "Peças do orçamento", y);
         const colPecas = [
@@ -221,7 +223,7 @@ function escreverConteudoPdf(doc, ordem) {
             y = textoGrande(doc, "Forma de registro", "Aprovação manual registrada pela oficina (sem assinatura digital do cliente).", y);
             y = textoGrande(doc, "Responsável pelo registro", logManual.usuario?.nome || "Usuário da oficina", y);
             y = textoGrande(doc, "Confirmação registrada em", formatarDataHora(logManual.data), y);
-            y = textoGrande(doc, "Detalhes da confirmação", logManual.acao, y);
+            // O texto do log pode conter anotações administrativas; não incluí-lo no PDF do cliente.
         } else {
             y = textoGrande(doc, "Forma de resposta", ordem.status_orcamento === "PENDENTE" ? "Aguardando resposta" : "Pelo portal do cliente", y);
         }
@@ -255,8 +257,7 @@ async function persistirPdfOrdemServico(id) {
     const versao = versaoDaOS(ordem);
     const arquivo = caminhoPdf(ordem.id, versao);
     if (!arquivo) throw new Error("Identificação do documento inválida.");
-    try { await fsp.access(arquivo); }
-    catch { await salvarAtomicamente(arquivo, await gerarPdfBuffer(ordem)); }
+    await salvarAtomicamente(arquivo, await gerarPdfBuffer(ordem));
     return { ordem, versao, arquivo };
 }
 
@@ -308,9 +309,11 @@ async function abrirPdfCompartilhado(req, res) {
         if (!ordem || versaoDaOS(ordem) !== claims.versao) {
             return res.status(410).json({ mensagem: "Este documento foi substituído ou não está mais disponível. Peça um novo link à oficina." });
         }
-        const arquivo = caminhoPdf(claims.ordemId, claims.versao);
-        if (!arquivo) return res.status(404).json({ mensagem: "Documento não encontrado." });
-        await fsp.access(arquivo);
+        // Gera com a política atual de privacidade, inclusive para links criados antes desta versão.
+        // Arquivos antigos arquivados na VPS não podem ser servidos diretamente ao cliente.
+        const ordemCompleta = await buscarOrdemComDados(claims.ordemId);
+        if (!ordemCompleta) return res.status(404).json({ mensagem: "Documento não encontrado." });
+        const pdf = await gerarPdfBuffer(ordemCompleta);
         res.set({
             "Content-Type": "application/pdf",
             "Content-Disposition": `inline; filename="ordem-servico-${ordem.id}.pdf"`,
@@ -318,7 +321,7 @@ async function abrirPdfCompartilhado(req, res) {
             "Referrer-Policy": "no-referrer",
             "X-Robots-Tag": "noindex, nofollow",
         });
-        return res.sendFile(arquivo);
+        return res.send(pdf);
     } catch (error) {
         if (error.code === "ENOENT") return res.status(404).json({ mensagem: "Documento indisponível. Solicite novo link à oficina." });
         console.error("[PDF] Erro ao abrir documento compartilhado:", error.message);

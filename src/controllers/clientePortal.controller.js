@@ -294,6 +294,16 @@ async function removerAssinaturaPush(req, res) {
     }
 }
 
+function serializarOrdemParaCliente(ordem) {
+    const json = typeof ordem.toJSON === "function" ? ordem.toJSON() : { ...ordem };
+    json.aprovacao_manual = (json.logs || []).some((log) => String(log.acao || "").startsWith("ORÇAMENTO APROVADO MANUALMENTE"));
+    delete json.logs;
+    delete json.observacoes; // Diagnósticos e notas de oficina nunca são dados do cliente.
+    if (!["CONCLUIDA", "ENCERRADA"].includes(json.status)) json.conclusao = null;
+    if (Array.isArray(json.fotos_vistoria)) json.fotos_vistoria = json.fotos_vistoria.map(serializarFoto);
+    return json;
+}
+
 async function minhaAreaCliente(req, res) {
     try {
         const cliente = req.cliente;
@@ -319,13 +329,7 @@ async function minhaAreaCliente(req, res) {
             order: [["id", "DESC"]],
         });
 
-        const ordensSeguras = ordens.map((ordem) => {
-            const json = ordem.toJSON();
-            json.aprovacao_manual = (json.logs || []).some((log) => String(log.acao || "").startsWith("ORÇAMENTO APROVADO MANUALMENTE"));
-            delete json.logs; // Não expõe os registros administrativos internos no portal do cliente.
-            json.fotos_vistoria = (json.fotos_vistoria || []).map(serializarFoto);
-            return json;
-        });
+        const ordensSeguras = ordens.map(serializarOrdemParaCliente);
         return res.status(200).json({ cliente, veiculos, ordens: ordensSeguras });
     } catch (error) {
         return res.status(500).json({
@@ -407,7 +411,7 @@ async function responderOrcamento(req, res) {
 
         return res.status(200).json({
             mensagem: aprovado ? "Orçamento aprovado com sucesso." : "Orçamento reprovado com sucesso.",
-            ordem,
+            ordem: serializarOrdemParaCliente(ordem),
         });
     } catch (error) {
         await transaction.rollback();
@@ -423,4 +427,5 @@ module.exports = {
     obterChavePublicaPush,
     cadastrarAssinaturaPush,
     removerAssinaturaPush,
+    serializarOrdemParaCliente,
 };

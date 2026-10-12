@@ -1,0 +1,178 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const Module = require('node:module');
+const path = require('node:path');
+
+function mockRequire(arquivo, dependencias) {
+    const original = Module._load;
+    const caminho = path.resolve(__dirname, arquivo);
+    delete require.cache[caminho];
+    Module._load = function (id, parent, main) {
+        if (parent?.filename === caminho && Object.hasOwn(dependencias, id)) return dependencias[id];
+        return original.apply(this, arguments);
+    };
+    try { return require(caminho); } finally { Module._load = original; }
+}
+function resposta() {
+    return { statusCode: 200, body: null, status(statusCode) { this.statusCode = statusCode; return this; }, json(body) { this.body = body; return this; } };
+}
+function moduloPortal(ordem, eventos = []) {
+    const transacao = { LOCK: { UPDATE: true }, async commit() { eventos.push('commit'); }, async rollback() { eventos.push('rollback'); } };
+    const models = {
+        sequelize: { transaction: async () => transacao },
+        VeiculoCliente: { findAll: async () => [{ veiculo: { id: 7, modelo: 'Gol' } }] },
+        OrdemServico: {
+            findAll: async () => [ordem],
+            findOne: async () => ({ ...ordem, async update(values) { Object.assign(this, values); eventos.push('update'); } }),
+        },
+    };
+    const controller = mockRequire('../src/controllers/clientePortal.controller.js', {
+        '../services/acessoArquivos.service': { serializarFoto: (foto) => ({ ...foto, tratada: true }) },
+        jsonwebtoken: { sign: () => 'token' },
+        bcrypt: {},
+        '../models': models,
+        '../services/ordemServico.service': {
+            registrarLogOS: async () => eventos.push('log'),
+            liberarEstoqueDaOrdem: async () => eventos.push('restore'),
+        },
+        '../services/email.service': {},
+        '../socket': { emitirOrdemAtualizada: () => eventos.push('socket') },
+        '../services/push.service': {
+            enviarNotificacaoOrcamento: async () => eventos.push('push'),
+        },
+    });
+    return { controller, eventos };
+}
+function ordemFake(status) {
+    const dados = {
+        id: 8, cliente_id: 3, status, status_orcamento: 'PENDENTE',
+        solicitado: 'Barulho no motor', observacoes: 'DIAGNOSTICO PRIVADO DA OFICINA',
+        conclusao: 'CONCLUSAO EM RASCUNHO', logs: [{ acao: 'DIAGNOSTICO PRIVADO DA OFICINA' }],
+        fotos_vistoria: [{ id: 1, caminho_arquivo: '/a' }],
+    };
+    return { ...dados, toJSON() { return { id: this.id, cliente_id: this.cliente_id, status: this.status, status_orcamento: this.status_orcamento, solicitado: this.solicitado, observacoes: this.observacoes, conclusao: this.conclusao, logs: this.logs, fotos_vistoria: this.fotos_vistoria }; } };
+}
+test('portal do cliente: omite anotações internas e rascunhos em qualquer etapa antes de concluir', async () => {
+    for (const status of ['PENDENTE', 'ABERTA', 'EM_ANDAMENTO', 'CANCELADA']) {
+        const { controller } = moduloPortal(ordemFake(status));
+        const os = controller.serializarOrdemParaCliente(ordemFake(status));
+        assert.equal(os.observacoes, undefined);
+        assert.equal(os.logs, undefined);
+        assert.equal(os.conclusao, null);
+        assert.equal(os.solicitado, 'Barulho no motor');
+        assert.equal(os.fotos_vistoria[0].tratada, true);
+    }
+});
+
+test('portal do cliente: mostra a conclusão apenas a partir de CONCLUIDA', async () => {
+    for (const status of ['CONCLUIDA', 'ENCERRADA']) {
+        const { controller } = moduloPortal(ordemFake(status));
+        const os = controller.serializarOrdemParaCliente(ordemFake(status));
+        assert.equal(os.conclusao, 'CONCLUSAO EM RASCUNHO');
+        assert.equal(os.observacoes, undefined);
+    }
+});
+
+test('GET minha-area retorna somente dados públicos de OS', async () => {
+    const { controller } = moduloPortal(ordemFake('EM_ANDAMENTO'));
+    const res = resposta();
+    await controller.minhaAreaCliente({ cliente: { id: 3, nome: 'Cliente' } }, res);
+    assert.equal(res.statusCode, 200);
+    const os = res.body.ordens[0];
+    assert.equal(os.conclusao, null);
+    assert.equal(os.observacoes, undefined);
+    assert.equal(os.logs, undefined);
+    assert.equal(os.solicitado, 'Barulho no motor');
+});
+
+test('resposta de aprovação digital também não devolve diagnóstico interno', async () => {
+    const eventos = [];
+    const { controller } = moduloPortal(ordemFake('PENDENTE'), eventos);
+    const res = resposta();
+    await controller.responderOrcamento({ cliente: { id: 3 }, params: { id: 8 }, body: { status_orcamento: 'APROVADO' } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.ordem.status, 'EM_ANDAMENTO');
+    assert.equal(res.body.ordem.observacoes, undefined);
+    assert.equal(res.body.ordem.conclusao, null);
+    assert.ok(eventos.indexOf('commit') < eventos.indexOf('socket'));
+});
+
+function moduloAtualizarOrdem(status = 'EM_ANDAMENTO') {
+    const eventos = [];
+    const os = {
+        id: 10, status, status_orcamento: 'APROVADO',
+        solicitado: 'Revisar', conclusao: null, observacoes: null, data_conclusao: null,
+        motivo_cancelamento: null,
+        toJSON() { return { ...this }; },
+        async update(dados) { Object.assign(this, dados); eventos.push('update'); },
+    };
+    const transacao = { LOCK: { UPDATE: true }, async commit() { eventos.push('commit'); }, async rollback() { eventos.push('rollback'); } };
+    const models = {
+        sequelize: { transaction: async () => transacao },
+        OrdemServico: { findByPk: async () => os },
+    };
+    const controller = mockRequire('../src/controllers/ordemServico.controller.js', {
+        './pdf.controller': { persistirPdfOrdemServico: async () => {} },
+        '../models': models,
+        '../services/ordemServico.service': {
+            registrarLogOS: async () => eventos.push('log'),
+            sincronizarPecas: async () => {}, sincronizarServicos: async () => {},
+            recalcularValorTotal: async () => 0,
+            ajustarEstoque: async () => {}, liberarEstoqueDaOrdem: async () => {},
+        },
+        '../socket': { emitirOrdemAtualizada: () => eventos.push('socket') },
+        '../services/push.service': { enviarNotificacaoStatusOS: async () => {}, enviarNotificacaoOrcamento: async () => {} },
+    });
+    return { controller, os, eventos };
+}
+test('funcionário pode salvar conclusão como rascunho sem alterar status ou data de conclusão', async () => {
+    const { controller, os, eventos } = moduloAtualizarOrdem('EM_ANDAMENTO');
+    const res = resposta();
+    await controller.atualizarOrdemServico({ params: { id: 10 }, usuario: { id: 4, nome: 'Funcionário' }, body: { conclusao: '  Peças instaladas; testar novamente. ' } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(os.conclusao, 'Peças instaladas; testar novamente.');
+    assert.equal(os.status, 'EM_ANDAMENTO');
+    assert.equal(os.data_conclusao, null);
+    assert.deepEqual(eventos.slice(-2), ['commit', 'socket']);
+});
+
+test('PDF compartilhável não escreve anotações internas nem conclusão em rascunho', async () => {
+    const { EventEmitter } = require('node:events');
+    class PdfFalso extends EventEmitter {
+        constructor() { super(); this.textos = []; this.y = 0; }
+        rect() { return this; } fill() { return this; } font() { return this; }
+        fontSize() { return this; } fillColor() { return this; }
+        moveTo() { return this; } lineTo() { return this; } strokeColor() { return this; }
+        lineWidth() { return this; } stroke() { return this; } roundedRect() { return this; }
+        text(valor) { this.textos.push(String(valor)); this.y += 14; return this; }
+        bufferedPageRange() { return { start: 0, count: 1 }; }
+        switchToPage() { return this; } addPage() { this.y = 0; return this; }
+        end() { this.emit('data', Buffer.from(this.textos.join('\n'))); this.emit('end'); }
+    }
+    const documento = { id: 8, status: 'EM_ANDAMENTO', status_orcamento: 'APROVADO',
+        solicitado: 'Revisão do freio', observacoes: 'INTERNO: falha mecânica',
+        conclusao: 'RASCUNHO AINDA NÃO PUBLICADO',
+        data_criacao: new Date('2026-10-12T10:00:00Z'),
+        updated_at: new Date('2026-10-12T10:01:00Z'),
+        cliente: { nome: 'Teste' }, veiculo: { placa: 'AAA0000' },
+        pecas_os: [], servicos_os: [], logs: [], valor_total: 0,
+    };
+    const controller = mockRequire('../src/controllers/pdf.controller.js', {
+        pdfkit: PdfFalso,
+        '../models': { OrdemServico: { findByPk: async () => documento } },
+        '../services/arquivo.service': { caminhoPdf: () => '/nao-existe/documento-antigo.pdf', salvarAtomicamente: async () => {} },
+        '../services/acessoArquivos.service': { verificarPdf: () => ({ ordemId: 8, versao: String(documento.updated_at.getTime()) }) },
+    });
+    const andamento = (await controller.gerarPdfBuffer(documento)).toString();
+    assert.match(andamento, /Revisão do freio/);
+    assert.doesNotMatch(andamento, /INTERNO: falha mecânica/);
+    assert.doesNotMatch(andamento, /RASCUNHO AINDA NÃO PUBLICADO/);
+    documento.status = 'CONCLUIDA';
+    const final = (await controller.gerarPdfBuffer(documento)).toString();
+    assert.match(final, /RASCUNHO AINDA NÃO PUBLICADO/);
+    assert.doesNotMatch(final, /INTERNO: falha mecânica/);
+    const res = { headers: null, payload: null, set(headers) { this.headers = headers; return this; }, send(pdf) { this.payload = pdf; return this; }, status(c) { this.statusCode = c; return this; }, json(dados) { this.body = dados; return this; } };
+    await controller.abrirPdfCompartilhado({ params: { token: 'legado-antigo' } }, res);
+    assert.ok(res.payload instanceof Buffer, 'Link antigo deve regenerar PDF sanitizado, não enviar arquivo legado.');
+    assert.doesNotMatch(res.payload.toString(), /INTERNO: falha mecânica/);
+});

@@ -156,7 +156,7 @@ async function criarOrdemServico(req, res) {
                 usuario_id,
                 solicitado: solicitado.trim(),
                 observacoes: observacoesIniciais,
-                conclusao: null,
+                conclusao: String(conclusao || "").trim() || null,
                 status,
                 valor_total: 0,
                 orcamento_pdf: orcamento_pdf || null,
@@ -260,9 +260,9 @@ async function atualizarOrdemServico(req, res) {
             dados.observacoes = [ordem.observacoes, registro].filter(Boolean).join("\n\n");
         }
 
-        if (dados.conclusao !== undefined && ordem.status !== "CONCLUIDA") {
-            throw httpError("A conclusão só pode ser registrada depois que a OS estiver concluída.");
-        }
+        // A conclusão pode ser escrita e salva como rascunho antes da finalização.
+        // O portal e o documento compartilhado só a exibem após CONCLUIDA/ENCERRADA.
+        if (dados.conclusao !== undefined) dados.conclusao = String(dados.conclusao || "").trim() || null;
 
         await validarRelacionamentos({
             cliente_id: dados.cliente_id,
