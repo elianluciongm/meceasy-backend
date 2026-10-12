@@ -10,6 +10,8 @@ const {
     deletarOrdemServico,
 } = require("../controllers/ordemServico.controller");
 
+const { criarLinkOrcamento } = require("../controllers/orcamentoPublico.controller");
+
 const router = express.Router();
 router.use(autenticar);
 router.use(autorizarPerfis("ADMINISTRADOR", "GERENTE", "MECANICO"));
@@ -19,6 +21,7 @@ router.get("/:id", buscarOrdemServicoPorId);
 router.post("/", criarOrdemServico);
 router.put("/:id", atualizarOrdemServico);
 router.post("/:id/aprovar-manualmente", aprovarOrcamentoManual);
+router.post("/:id/link-orcamento", criarLinkOrcamento);
 router.delete("/:id", autorizarPerfis("ADMINISTRADOR", "GERENTE"), deletarOrdemServico);
 
 module.exports = router;

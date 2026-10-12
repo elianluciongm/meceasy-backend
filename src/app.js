@@ -17,6 +17,7 @@ const clientePortalRoutes = require("./routes/clientePortal.routes");
 const pdfRoutes = require("./routes/pdf.routes");
 const midiaRoutes = require("./routes/midia.routes");
 const logRoutes = require("./routes/log.routes");
+const orcamentoPublicoRoutes = require("./routes/orcamentoPublico.routes");
 
 const app = express();
 
@@ -53,6 +54,7 @@ app.use("/usuarios", usuarioRoutes);
 app.use("/pecas", pecasRoutes);
 app.use("/servicos", servicoRoutes);
 app.use("/ordens-servico", ordemServicoRoutes);
+app.use("/orcamento-publico", orcamentoPublicoRoutes);
 app.use("/fotos-vistoria", fotoVistoriaRoutes);
 app.use("/midia", midiaRoutes);
 app.use("/portal-cliente", clientePortalRoutes);
