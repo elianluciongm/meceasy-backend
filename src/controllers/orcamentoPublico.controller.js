@@ -4,7 +4,7 @@ const {
 const { registrarLogOS, liberarEstoqueDaOrdem } = require("../services/ordemServico.service");
 const { emitirOrdemAtualizada } = require("../socket");
 const { enviarNotificacaoOrcamento } = require("../services/push.service");
-const { resumoOrcamento, versaoOrcamento, gerarTokenOrcamento, validarTokenOrcamento, DURACAO_SEGUNDOS } = require("../services/orcamentoLink.service");
+const { resumoOrcamento, versaoOrcamento, gerarTokenOrcamento, validarTokenOrcamento, confirmarVersaoTokenOrcamento, DURACAO_SEGUNDOS } = require("../services/orcamentoLink.service");
 
 function falha(mensagem, status = 400) { const e = new Error(mensagem); e.status = status; return e; }
 const pendente = ordem => ["PENDENTE", "ABERTA"].includes(ordem.status) && ordem.status_orcamento === "PENDENTE";
@@ -41,7 +41,7 @@ async function consultarOrcamento(req, res) {
         const ordem = await OrdemServico.findByPk(dados.os);
         if (!ordem) throw falha("Orçamento indisponível.", 404);
         const resumo = await consultarResumo(ordem);
-        if (versaoOrcamento(resumo) !== dados.versao) throw falha("O orçamento foi atualizado. Peça à oficina um novo link.", 410);
+        confirmarVersaoTokenOrcamento(dados, resumo);
         return res.json({
             os: resumo.id, pecas: resumo.pecas.map(({ id, ...item }) => item),
             servicos: resumo.servicos.map(({ id, ...item }) => item),
@@ -69,7 +69,7 @@ async function responderOrcamentoPublico(req, res) {
         if (!ordem) throw falha("Orçamento indisponível.", 404);
         if (!pendente(ordem)) throw falha("Este orçamento já foi respondido ou não está mais aguardando aprovação.", 409);
         const resumo = await consultarResumo(ordem, transaction);
-        if (versaoOrcamento(resumo) !== dados.versao) throw falha("O orçamento foi alterado. Solicite um novo link à oficina.", 410);
+        confirmarVersaoTokenOrcamento(dados, resumo);
         const aprovado = resposta === "APROVADO";
         await ordem.update({
             status_orcamento: resposta,
@@ -81,7 +81,7 @@ async function responderOrcamentoPublico(req, res) {
         if (!aprovado) await liberarEstoqueDaOrdem({ ordemServicoId: ordem.id, usuarioId: null, transaction });
         await registrarLogOS({
             ordemServicoId: ordem.id, usuarioId: null,
-            acao: `${aprovado ? "ORÇAMENTO APROVADO" : "ORÇAMENTO REPROVADO"} PELO CLIENTE VIA LINK DE WHATSAPP. Valor apresentado: R$ ${resumo.valor_total}. Versão: ${dados.versao.slice(0, 12)}.`,
+            acao: `${aprovado ? "ORÇAMENTO APROVADO" : "ORÇAMENTO REPROVADO"} PELO CLIENTE VIA LINK DE WHATSAPP. Valor apresentado: R$ ${resumo.valor_total}. Versão: ${versaoOrcamento(resumo).slice(0, 12)}.`,
             transaction,
         });
         await transaction.commit();

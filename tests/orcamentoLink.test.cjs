@@ -152,3 +152,40 @@ test("token alterado, link expirado e decisão inválida não modificam OS", () 
     assert.equal(decisao.statusCode, 400);
     assert.equal(c.ordem.status, "PENDENTE");
 }));
+
+test("link novo é compacto, assinado e mantém a expiração de sete dias", () => comSegredo(async () => {
+    const c = preparar();
+    const token = await emitirLink(c);
+    assert.match(token, /^v1\.[0-9a-z]+\.[0-9a-z]+\.[\w-]{11}\.[\w-]{22}$/);
+    assert.ok(token.length < 60, `Token não está curto: ${token.length} caracteres`);
+    const dados = tokenService.validarTokenOrcamento(token);
+    assert.equal(dados.os, 18);
+    assert.equal(dados.modo, "curto");
+    assert.ok(dados.exp > Math.floor(Date.now() / 1000) + 6 * 24 * 3600);
+    const resumo = tokenService.resumoOrcamento(c.ordem, c.pecas, c.servicos);
+    assert.equal(tokenService.confirmarVersaoTokenOrcamento(dados, resumo), tokenService.versaoOrcamento(resumo));
+}));
+
+test("assinatura adulterada não revela orçamento nem permite aprovação", () => comSegredo(async () => {
+    const c = preparar();
+    const token = await emitirLink(c);
+    const adulterado = token.slice(0, -1) + (token.endsWith("A") ? "B" : "A");
+    const consulta = c.res();
+    await c.ctrl.consultarOrcamento({ body: { token: adulterado } }, consulta);
+    assert.equal(consulta.statusCode, 403);
+    assert.ok(!consulta.data.pecas);
+    const resposta = c.res();
+    await c.ctrl.responderOrcamentoPublico({ body: { token: adulterado, resposta: "APROVADO" } }, resposta);
+    assert.equal(resposta.statusCode, 403);
+    assert.equal(c.ordem.status, "PENDENTE");
+}));
+
+test("links JWT antigos permanecem verificáveis durante o prazo original", () => comSegredo(async () => {
+    const c = preparar();
+    const resumo = tokenService.resumoOrcamento(c.ordem, c.pecas, c.servicos);
+    const anterior = fakeJwt.sign({ tipo: "APROVACAO_ORCAMENTO", os: 18, versao: tokenService.versaoOrcamento(resumo) }, process.env.JWT_SECRET, { expiresIn: 3600 });
+    const consulta = c.res();
+    await c.ctrl.consultarOrcamento({ body: { token: anterior } }, consulta);
+    assert.equal(consulta.statusCode, 200);
+    assert.equal(consulta.data.valor_total, "120.00");
+}));

@@ -17,7 +17,8 @@ function formatarValor(valor) {
 
 function formatarData(data) {
     if (!data) return "-";
-    return new Date(data).toLocaleDateString("pt-BR");
+    const valor = new Date(data);
+    return Number.isNaN(valor.getTime()) ? "-" : valor.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
 }
 
 function formatarDataHora(data) {
@@ -44,7 +45,8 @@ function traduzirStatusOrcamento(status) {
 }
 
 function garantirEspaco(doc, y, necessario = 90) {
-    if (y + necessario > 760) {
+    // Reserva área fixa para rodapé. Nunca imprimir itens sob número da página.
+    if (y + necessario > 730) {
         doc.addPage();
         return 55;
     }
@@ -53,20 +55,23 @@ function garantirEspaco(doc, y, necessario = 90) {
 
 function tituloSecao(doc, titulo, y) {
     y = garantirEspaco(doc, y, 50);
-    doc.font("Helvetica-Bold").fontSize(13).fillColor("#0454a4").text(titulo, 50, y);
-    doc.moveTo(50, y + 20).lineTo(545, y + 20).strokeColor("#e5e7eb").lineWidth(1).stroke();
-    return y + 33;
+    doc.roundedRect(50, y + 2, 4, 15, 2).fill("#0870c7");
+    doc.font("Helvetica-Bold").fontSize(12.5).fillColor("#143c68").text(titulo, 62, y);
+    doc.moveTo(50, y + 22).lineTo(545, y + 22).strokeColor("#e3eaf2").lineWidth(0.8).stroke();
+    return y + 35;
 }
 
 function linhaInfo(doc, label, valor, x, y, largura = 235) {
-    doc.font("Helvetica-Bold").fontSize(8).fillColor("#6b7280").text(label, x, y, { width: largura });
-    doc.font("Helvetica").fontSize(10).fillColor("#111827").text(String(valor ?? "-"), x, y + 12, { width: largura });
+    doc.font("Helvetica-Bold").fontSize(8).fillColor("#5b6b7e").text(label.toUpperCase(), x, y, { width: largura });
+    doc.font("Helvetica").fontSize(10).fillColor("#172b45").text(String(valor ?? "-"), x, y + 12, {
+        width: largura, height: 24, ellipsis: true,
+    });
 }
 
 function textoGrande(doc, label, valor, y) {
     y = garantirEspaco(doc, y, 60);
-    doc.font("Helvetica-Bold").fontSize(8).fillColor("#6b7280").text(label, 50, y);
-    doc.font("Helvetica").fontSize(10).fillColor("#111827").text(String(valor || "-"), 50, y + 14, {
+    doc.font("Helvetica-Bold").fontSize(8).fillColor("#5b6b7e").text(label.toUpperCase(), 50, y);
+    doc.font("Helvetica").fontSize(10).fillColor("#172b45").text(String(valor || "-"), 50, y + 14, {
         width: 495,
         lineGap: 3,
     });
@@ -85,16 +90,24 @@ function cabecalhoTabela(doc, colunas, y) {
 }
 
 function linhaTabela(doc, valores, colunas, y) {
-    y = garantirEspaco(doc, y, 28);
+    // A altura acompanha descrições longas; evita sobrepor a linha seguinte.
+    const alturas = valores.map((valor, indice) => {
+        doc.font("Helvetica").fontSize(9);
+        // heightOfString está disponível no PDFKit; aproximação apenas para geradores simulados em testes.
+        return typeof doc.heightOfString === "function"
+            ? doc.heightOfString(String(valor ?? "-"), { width: colunas[indice].largura, align: colunas[indice].align || "left" })
+            : Math.max(11, Math.ceil(String(valor ?? "-").length / Math.max(1, Math.floor(colunas[indice].largura / 5))) * 11);
+    });
+    const altura = Math.max(26, ...alturas.map(alturaTexto => alturaTexto + 12));
+    y = garantirEspaco(doc, y, altura + 4);
     valores.forEach((valor, indice) => {
         const coluna = colunas[indice];
-        doc.font("Helvetica").fontSize(9).fillColor("#111827").text(String(valor ?? "-"), coluna.x, y, {
-            width: coluna.largura,
-            align: coluna.align || "left",
+        doc.font("Helvetica").fontSize(9).fillColor("#172b45").text(String(valor ?? "-"), coluna.x, y + 5, {
+            width: coluna.largura, align: coluna.align || "left",
         });
     });
-    doc.moveTo(50, y + 18).lineTo(545, y + 18).strokeColor("#f0f0f0").lineWidth(0.5).stroke();
-    return y + 24;
+    doc.moveTo(50, y + altura).lineTo(545, y + altura).strokeColor("#e6edf5").lineWidth(0.5).stroke();
+    return y + altura + 3;
 }
 
 async function buscarOrdemComDados(id) {
@@ -132,14 +145,16 @@ function versaoDaOS(ordem) {
 }
 
 function escreverConteudoPdf(doc, ordem) {
-        doc.rect(0, 0, 595.28, 100).fill("#0454a4");
-        doc.font("Helvetica-Bold").fontSize(25).fillColor("#ffffff").text("MecEasy", 50, 28);
-        doc.font("Helvetica").fontSize(10).fillColor("#dbeafe").text("Sistema de Gestão de Oficina Mecânica", 50, 60);
-        doc.font("Helvetica-Bold").fontSize(17).fillColor("#ffffff").text(`OS #${ordem.id}`, 420, 32, { width: 125, align: "right" });
-        doc.font("Helvetica").fontSize(9).fillColor("#dbeafe").text(`Emitido em ${formatarData(new Date())}`, 390, 61, { width: 155, align: "right" });
+        // Cabeçalho limpo: ordem, etapa e data de emissão identificáveis à primeira vista.
+        doc.rect(0, 0, 595.28, 112).fill("#103b66");
+        doc.rect(0, 105, 595.28, 7).fill("#1688d6");
+        doc.font("Helvetica-Bold").fontSize(25).fillColor("#ffffff").text("MecEasy", 50, 22);
+        doc.font("Helvetica").fontSize(9.5).fillColor("#c6e1fa").text("ORDEM DE SERVIÇO  |  DOCUMENTO DO ATENDIMENTO", 50, 60);
+        doc.font("Helvetica-Bold").fontSize(21).fillColor("#ffffff").text(`OS #${ordem.id}`, 395, 26, { width: 150, align: "right" });
+        doc.font("Helvetica").fontSize(9).fillColor("#c6e1fa").text(`Emitido em ${formatarData(new Date())}`, 383, 65, { width: 162, align: "right" });
 
-        let y = 125;
-        y = tituloSecao(doc, "Resumo", y);
+        let y = 130;
+        y = tituloSecao(doc, "Situação do atendimento", y);
         linhaInfo(doc, "Status da OS", traduzirStatus(ordem.status), 50, y);
         linhaInfo(doc, "Status do orçamento", traduzirStatusOrcamento(ordem.status_orcamento), 305, y);
         y += 38;
@@ -165,7 +180,7 @@ function escreverConteudoPdf(doc, ordem) {
             y = textoGrande(doc, "Conclusão", ordem.conclusao, y);
         }
 
-        y = tituloSecao(doc, "Peças do orçamento", y);
+        y = tituloSecao(doc, "Peças utilizadas / orçadas", y);
         const colPecas = [
             { titulo: "Peça", x: 50, largura: 230 },
             { titulo: "Qtd.", x: 290, largura: 45, align: "right" },
@@ -187,7 +202,7 @@ function escreverConteudoPdf(doc, ordem) {
             }
         }
 
-        y = tituloSecao(doc, "Serviços do orçamento", y + 10);
+        y = tituloSecao(doc, "Mão de obra e serviços", y + 12);
         const colServicos = [
             { titulo: "Serviço", x: 50, largura: 360 },
             { titulo: "Valor", x: 430, largura: 115, align: "right" },
@@ -201,11 +216,17 @@ function escreverConteudoPdf(doc, ordem) {
             }
         }
 
-        y = garantirEspaco(doc, y + 10, 65);
-        doc.roundedRect(345, y, 200, 45, 5).fill("#f3f7fb");
-        doc.font("Helvetica-Bold").fontSize(9).fillColor("#6b7280").text("VALOR TOTAL", 360, y + 9, { width: 165, align: "right" });
-        doc.font("Helvetica-Bold").fontSize(16).fillColor("#0454a4").text(formatarValor(ordem.valor_total), 360, y + 23, { width: 165, align: "right" });
-        y += 65;
+        // Quadro de valores separado, com subtotais para rápida conferência pelo cliente.
+        const subtotalPecas = (ordem.pecas_os || []).reduce((total, item) => total + Number(item.quantidade) * Number(item.valor_unitario), 0);
+        const subtotalServicos = (ordem.servicos_os || []).reduce((total, item) => total + Number(item.valor_servico), 0);
+        y = garantirEspaco(doc, y + 15, 108);
+        doc.roundedRect(50, y, 495, 94, 8).fill("#edf5fd");
+        doc.font("Helvetica-Bold").fontSize(9).fillColor("#455d78").text("RESUMO DOS VALORES", 65, y + 12);
+        doc.font("Helvetica").fontSize(9).fillColor("#425976").text(`Peças: ${formatarValor(subtotalPecas)}   |   Mão de obra: ${formatarValor(subtotalServicos)}`, 65, y + 32, { width: 465 });
+        doc.moveTo(65, y + 52).lineTo(530, y + 52).strokeColor("#c8dced").stroke();
+        doc.font("Helvetica-Bold").fontSize(10).fillColor("#153c68").text("VALOR TOTAL", 65, y + 67);
+        doc.font("Helvetica-Bold").fontSize(18).fillColor("#075aab").text(formatarValor(ordem.valor_total), 310, y + 61, { width: 220, align: "right" });
+        y += 114;
 
         if (ordem.status === "CANCELADA") {
             y = tituloSecao(doc, "Cancelamento", y);
@@ -219,29 +240,34 @@ function escreverConteudoPdf(doc, ordem) {
         linhaInfo(doc, "Orçamento", traduzirStatusOrcamento(ordem.status_orcamento), 50, y);
         linhaInfo(doc, "Data da resposta", formatarDataHora(ordem.data_resposta_orcamento), 305, y);
         y += 40;
+        const respostaViaLink = (ordem.logs || []).some(log => /ORÇAMENTO (APROVADO|REPROVADO).*VIA LINK DE WHATSAPP/.test(String(log.acao || "")));
         if (logManual) {
             y = textoGrande(doc, "Forma de registro", "Aprovação manual registrada pela oficina (sem assinatura digital do cliente).", y);
             y = textoGrande(doc, "Responsável pelo registro", logManual.usuario?.nome || "Usuário da oficina", y);
             y = textoGrande(doc, "Confirmação registrada em", formatarDataHora(logManual.data), y);
             // O texto do log pode conter anotações administrativas; não incluí-lo no PDF do cliente.
         } else {
-            y = textoGrande(doc, "Forma de resposta", ordem.status_orcamento === "PENDENTE" ? "Aguardando resposta" : "Pelo portal do cliente", y);
+            y = textoGrande(doc, "Forma de resposta", ordem.status_orcamento === "PENDENTE" ? "Aguardando autorização do cliente" : respostaViaLink ? "Resposta do cliente via link de WhatsApp" : "Resposta registrada no portal do cliente", y);
         }
-        if (ordem.observacao_cliente) textoGrande(doc, "Observação do cliente", ordem.observacao_cliente, y);
+        if (ordem.observacao_cliente) y = textoGrande(doc, "Observação do cliente", ordem.observacao_cliente, y);
 
         const range = doc.bufferedPageRange();
         for (let i = range.start; i < range.start + range.count; i++) {
             doc.switchToPage(i);
-            doc.moveTo(50, 790).lineTo(545, 790).strokeColor("#e5e7eb").lineWidth(1).stroke();
-            doc.font("Helvetica").fontSize(8).fillColor("#6b7280").text("Documento gerado automaticamente pelo MecEasy.", 50, 802, { width: 300 });
-            doc.text(`Página ${i + 1} de ${range.count}`, 455, 802, { width: 90, align: "right" });
+            // PDFKit só permite escrever além da margem inferior se ela for temporariamente liberada.
+            const margemAnterior = doc.page?.margins?.bottom;
+            if (doc.page?.margins) doc.page.margins.bottom = 0;
+            doc.moveTo(50, 772).lineTo(545, 772).strokeColor("#cbd8e5").lineWidth(0.8).stroke();
+            doc.font("Helvetica").fontSize(8).fillColor("#60738a").text("MecEasy  |  Documento da ordem de serviço", 50, 779, { width: 340, lineBreak: false });
+            doc.text(`Página ${i + 1} de ${range.count}`, 430, 779, { width: 115, align: "right", lineBreak: false });
+            if (doc.page?.margins) doc.page.margins.bottom = margemAnterior;
         }
 
 }
 
 function gerarPdfBuffer(ordem) {
     return new Promise((resolve, reject) => {
-        const doc = new PDFDocument({ size: "A4", margin: 50, bufferPages: true, compress: true });
+        const doc = new PDFDocument({ size: "A4", margins: { top: 50, bottom: 100, left: 50, right: 50 }, bufferPages: true, compress: true });
         const blocos = [];
         doc.on("data", (bloco) => blocos.push(bloco));
         doc.on("error", reject);
