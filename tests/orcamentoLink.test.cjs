@@ -189,3 +189,23 @@ test("links JWT antigos permanecem verificáveis durante o prazo original", () =
     assert.equal(consulta.statusCode, 200);
     assert.equal(consulta.data.valor_total, "120.00");
 }));
+
+test('nova revisão invalida link de orçamento anterior mesmo que os itens tenham sido restaurados', () => comSegredo(async () => {
+    const c = preparar();
+    const resumoOriginal = tokenService.resumoOrcamento(c.ordem, c.pecas, c.servicos);
+    const linkAntigo = tokenService.gerarTokenOrcamento(resumoOriginal);
+    const resumoNovaRevisao = { ...resumoOriginal, revisao: 130 };
+    assert.throws(() => tokenService.confirmarVersaoTokenOrcamento(tokenService.validarTokenOrcamento(linkAntigo), resumoNovaRevisao), /atualizado/);
+}));
+
+test('recusa de orçamento adicional preserva OS já em andamento e não libera todo o estoque', () => comSegredo(async () => {
+    const c = preparar();
+    c.ordem.status = 'EM_ANDAMENTO';
+    const token = await emitirLink(c);
+    const res = c.res();
+    await c.ctrl.responderOrcamentoPublico({ body: { token, resposta: 'REPROVADO' } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(c.ordem.status, 'EM_ANDAMENTO');
+    assert.equal(c.ordem.status_orcamento, 'REPROVADO');
+    assert.ok(!c.eventos.includes('liberarEstoque'));
+}));

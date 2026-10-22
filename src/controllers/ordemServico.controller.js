@@ -11,6 +11,7 @@ const {
     ServicoOS,
     LogOS,
 } = require("../models");
+const { converterDataHoraOficina, validarOrdemCronologica } = require("../services/datasOs.service");
 const {
     registrarLogOS,
     sincronizarPecas,
@@ -61,6 +62,19 @@ function httpError(mensagem, status = 400) {
     const erro = new Error(mensagem);
     erro.status = status;
     return erro;
+}
+
+// Compara itens efetivamente persistidos: não basta comparar o valor total.
+// Duas listas diferentes podem ter o mesmo preço e ainda exigir nova autorização.
+async function assinaturaItensOrcamento(ordemId, transaction) {
+    const [pecas, servicos] = await Promise.all([
+        PecaOS.findAll({ where: { ordem_servico_id: ordemId }, transaction }),
+        ServicoOS.findAll({ where: { ordem_servico_id: ordemId }, transaction }),
+    ]);
+    return JSON.stringify({
+        pecas: pecas.map(item => [Number(item.id), Number(item.peca_id), Number(item.quantidade), Number(item.valor_unitario)]).sort((a, b) => a[0] - b[0]),
+        servicos: servicos.map(item => [Number(item.id), Number(item.servico_id), Number(item.valor_servico)]).sort((a, b) => a[0] - b[0]),
+    });
 }
 
 function formatarRegistroObservacao(texto, usuario) {
@@ -132,6 +146,7 @@ async function criarOrdemServico(req, res) {
             nova_observacao,
             conclusao,
             status = "PENDENTE",
+            data_criacao,
             orcamento_pdf,
             pecas = [],
             servicos = [],
@@ -154,6 +169,7 @@ async function criarOrdemServico(req, res) {
             ? formatarRegistroObservacao(novaObservacaoTexto, req.usuario)
             : (observacoes || null);
 
+        const inicio = data_criacao ? converterDataHoraOficina(data_criacao, "Data e hora de início") : new Date();
         const novaOrdem = await OrdemServico.create(
             {
                 cliente_id,
@@ -165,7 +181,7 @@ async function criarOrdemServico(req, res) {
                 status,
                 valor_total: 0,
                 orcamento_pdf: orcamento_pdf || null,
-                data_criacao: new Date(),
+                data_criacao: inicio,
                 data_conclusao: status === "CONCLUIDA" || status === "ENCERRADA" ? new Date() : null,
                 motivo_cancelamento: status === "CANCELADA" ? String(req.body.motivo_cancelamento).trim() : null,
             },
@@ -225,6 +241,13 @@ async function atualizarOrdemServico(req, res) {
         }
 
         const antes = ordem.toJSON();
+        // A autorização não pode ser transferida silenciosamente para outro
+        // cliente/veículo após o início do atendimento.
+        if (ordem.status === "EM_ANDAMENTO" &&
+            ((req.body.cliente_id !== undefined && Number(req.body.cliente_id) !== Number(ordem.cliente_id)) ||
+             (req.body.veiculo_id !== undefined && Number(req.body.veiculo_id) !== Number(ordem.veiculo_id)))) {
+            throw httpError("Cliente e veículo não podem ser trocados após o início do serviço.", 409);
+        }
         const camposPermitidos = [
             "cliente_id",
             "veiculo_id",
@@ -244,6 +267,16 @@ async function atualizarOrdemServico(req, res) {
             throw httpError("Solicitação é obrigatória.");
         }
         if (dados.solicitado !== undefined) dados.solicitado = String(dados.solicitado).trim();
+        if (req.body.data_criacao !== undefined) {
+            dados.data_criacao = converterDataHoraOficina(req.body.data_criacao, "Data e hora de início");
+        }
+        if (req.body.data_conclusao !== undefined && String(req.body.data_conclusao).trim()) {
+            if (!["CONCLUIDA", "ENCERRADA"].includes(dados.status || ordem.status)) {
+                throw httpError("Informe a data de conclusão somente ao concluir a OS.");
+            }
+            dados.data_conclusao = converterDataHoraOficina(req.body.data_conclusao, "Data e hora de conclusão");
+        }
+
 
         validarStatus(dados.status, dados.motivo_cancelamento ?? ordem.motivo_cancelamento);
 
@@ -253,6 +286,9 @@ async function atualizarOrdemServico(req, res) {
             }
             if (dados.status === "CONCLUIDA" && ordem.status !== "EM_ANDAMENTO") {
                 throw httpError("A OS precisa estar em andamento antes de ser concluída.");
+            }
+            if (dados.status === "CONCLUIDA" && ordem.status_orcamento !== "APROVADO") {
+                throw httpError("Há um orçamento sem aprovação. Solicite a nova autorização antes de concluir a OS.", 409);
             }
             if (dados.status === "ENCERRADA" && ordem.status !== "CONCLUIDA") {
                 throw httpError("A ordem de serviço precisa estar concluída antes de ser encerrada.");
@@ -276,12 +312,10 @@ async function atualizarOrdemServico(req, res) {
         });
 
 
-        if (dados.status === "CONCLUIDA" && !ordem.data_conclusao) {
+        if (["CONCLUIDA", "ENCERRADA"].includes(dados.status) && !dados.data_conclusao && !ordem.data_conclusao) {
             dados.data_conclusao = new Date();
         }
-        if (dados.status === "ENCERRADA" && !ordem.data_conclusao) {
-            dados.data_conclusao = new Date();
-        }
+        validarOrdemCronologica(dados.data_criacao || ordem.data_criacao, dados.data_conclusao || ordem.data_conclusao);
         if (dados.status === "CANCELADA") {
             dados.motivo_cancelamento = String(
                 dados.motivo_cancelamento ?? ordem.motivo_cancelamento
@@ -290,6 +324,8 @@ async function atualizarOrdemServico(req, res) {
             dados.motivo_cancelamento = null;
         }
 
+        const alterandoItens = Array.isArray(req.body.pecas) || Array.isArray(req.body.servicos);
+        const assinaturaAnterior = alterandoItens ? await assinaturaItensOrcamento(ordem.id, transaction) : null;
         await ordem.update(dados, { transaction });
 
         if (Array.isArray(req.body.pecas)) {
@@ -309,9 +345,26 @@ async function atualizarOrdemServico(req, res) {
             });
         }
 
-        if (Array.isArray(req.body.pecas) || Array.isArray(req.body.servicos)) {
+        if (alterandoItens) {
+            const assinaturaNova = await assinaturaItensOrcamento(ordem.id, transaction);
+            const alterouOrcamento = assinaturaNova !== assinaturaAnterior;
+            if (alterouOrcamento && ["CONCLUIDA", "ENCERRADA"].includes(ordem.status)) {
+                throw httpError("O serviço já foi concluído. Não é possível alterar seu orçamento.", 409);
+            }
+            if (alterouOrcamento && dados.status === "CONCLUIDA") {
+                throw httpError("O orçamento foi alterado. Salve e solicite aprovação antes de concluir a OS.", 409);
+            }
             const valorTotal = await recalcularValorTotal(ordem.id, transaction);
             await ordem.update({ valor_total: valorTotal }, { transaction });
+            if (alterouOrcamento && ["APROVADO", "REPROVADO"].includes(antes.status_orcamento)) {
+                // Não desfaz o atendimento nem a autorização anterior, apenas a
+                // autorização da versão atual do orçamento, registrada no histórico.
+                await ordem.update({ status_orcamento: "PENDENTE", data_resposta_orcamento: null }, { transaction });
+                await registrarLogOS({
+                    ordemServicoId: ordem.id, usuarioId: req.usuario.id, transaction,
+                    acao: `ORÇAMENTO REVISTO PARA NOVA APROVAÇÃO. Situação anterior: ${antes.status_orcamento}; valor anterior: R$ ${Number(antes.valor_total || 0).toFixed(2)}; novo valor total: R$ ${Number(valorTotal).toFixed(2)}. O orçamento anterior não autoriza os novos itens.`,
+                });
+            }
         }
 
         if (dados.status === "CANCELADA" && antes.status !== "CANCELADA") {
@@ -340,7 +393,7 @@ async function atualizarOrdemServico(req, res) {
             });
         }
 
-        const camposGerais = ["cliente_id", "veiculo_id", "solicitado", "conclusao"];
+        const camposGerais = ["cliente_id", "veiculo_id", "solicitado", "conclusao", "data_criacao", "data_conclusao"];
         const alterouDadosGerais = camposGerais.some(
             (campo) => dados[campo] !== undefined && String(dados[campo] ?? "") !== String(antes[campo] ?? "")
         );
@@ -416,7 +469,7 @@ async function aprovarOrcamentoManual(req, res) {
             lock: transaction.LOCK.UPDATE,
         });
         if (!ordem) throw httpError("Ordem de serviço não encontrada.", 404);
-        if (!["PENDENTE", "ABERTA"].includes(ordem.status) || ordem.status_orcamento !== "PENDENTE") {
+        if (!["PENDENTE", "ABERTA", "EM_ANDAMENTO"].includes(ordem.status) || ordem.status_orcamento !== "PENDENTE") {
             throw httpError("Este orçamento não está mais aguardando aprovação. Atualize a OS antes de tentar novamente.", 409);
         }
         const agora = new Date();

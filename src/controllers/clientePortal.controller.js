@@ -308,7 +308,9 @@ function serializarOrdemParaCliente(ordem) {
         data_conclusao: encerrada ? dados.data_conclusao || null : null,
         data_resposta_orcamento: dados.data_resposta_orcamento || null,
         valor_total: dados.valor_total,
-        aprovacao_manual: (dados.logs || []).some((log) => String(log.acao || "").startsWith("ORÇAMENTO APROVADO MANUALMENTE")),
+        aprovacao_manual: dados.status_orcamento === "APROVADO" && [...(dados.logs || [])]
+            .filter(log => /^(ORÇAMENTO APROVADO MANUALMENTE|ORÇAMENTO APROVADO PELO CLIENTE|ORÇAMENTO REVISTO PARA NOVA APROVAÇÃO)/.test(String(log.acao || "")))
+            .sort((a, b) => Number(b.id) - Number(a.id))[0]?.acao?.startsWith("ORÇAMENTO APROVADO MANUALMENTE") === true,
         veiculo: dados.veiculo ? { id: dados.veiculo.id, placa: dados.veiculo.placa, modelo: dados.veiculo.modelo } : null,
         fotos_vistoria: (dados.fotos_vistoria || []).map(serializarFoto),
         pecas_os: (dados.pecas_os || []).map((item) => ({
@@ -385,7 +387,7 @@ async function responderOrcamento(req, res) {
             return res.status(400).json({ mensagem: "Este orçamento já foi respondido." });
         }
 
-        if (!["PENDENTE", "ABERTA"].includes(ordem.status)) {
+        if (!["PENDENTE", "ABERTA", "EM_ANDAMENTO"].includes(ordem.status)) {
             await transaction.rollback();
             return res.status(400).json({ mensagem: "Esta ordem de serviço não está mais aguardando aprovação de orçamento." });
         }
@@ -396,13 +398,13 @@ async function responderOrcamento(req, res) {
             {
                 status_orcamento,
                 data_resposta_orcamento: new Date(),
-                status: aprovado ? "EM_ANDAMENTO" : "CANCELADA",
+                status: aprovado ? "EM_ANDAMENTO" : (ordem.status === "EM_ANDAMENTO" ? "EM_ANDAMENTO" : "CANCELADA"),
                 motivo_cancelamento: aprovado ? null : "Orçamento recusado pelo cliente.",
             },
             { transaction }
         );
 
-        if (!aprovado) {
+        if (!aprovado && ordem.status === "CANCELADA") {
             await liberarEstoqueDaOrdem({
                 ordemServicoId: ordem.id,
                 usuarioId: null,

@@ -1,5 +1,5 @@
 const {
-    sequelize, OrdemServico, PecaOS, Pecas, ServicoOS, Servico,
+    sequelize, OrdemServico, PecaOS, Pecas, ServicoOS, Servico, LogOS,
 } = require("../models");
 const { registrarLogOS, liberarEstoqueDaOrdem } = require("../services/ordemServico.service");
 const { emitirOrdemAtualizada } = require("../socket");
@@ -7,14 +7,25 @@ const { enviarNotificacaoOrcamento } = require("../services/push.service");
 const { resumoOrcamento, versaoOrcamento, gerarTokenOrcamento, validarTokenOrcamento, confirmarVersaoTokenOrcamento, DURACAO_SEGUNDOS } = require("../services/orcamentoLink.service");
 
 function falha(mensagem, status = 400) { const e = new Error(mensagem); e.status = status; return e; }
-const pendente = ordem => ["PENDENTE", "ABERTA"].includes(ordem.status) && ordem.status_orcamento === "PENDENTE";
+const pendente = ordem => ["PENDENTE", "ABERTA", "EM_ANDAMENTO"].includes(ordem.status) && ordem.status_orcamento === "PENDENTE";
 
 async function consultarResumo(ordem, transaction) {
     const [pecas, servicos] = await Promise.all([
         PecaOS.findAll({ where: { ordem_servico_id: ordem.id }, include: [{ model: Pecas, as: "peca", attributes: ["nome"] }], transaction }),
         ServicoOS.findAll({ where: { ordem_servico_id: ordem.id }, include: [{ model: Servico, as: "servico", attributes: ["descricao"] }], transaction }),
     ]);
-    return resumoOrcamento(ordem, pecas, servicos);
+    const resumo = resumoOrcamento(ordem, pecas, servicos);
+    // Cada revisão posterior a uma aprovação gera um log e um novo ciclo.
+    // Assim um link anterior NÃO volta a funcionar se o conteúdo for revertido.
+    if (typeof LogOS?.findOne === "function") {
+        const { Op } = require("sequelize");
+        const revisao = await LogOS.findOne({
+            where: { ordem_servico_id: ordem.id, acao: { [Op.like]: "ORÇAMENTO REVISTO PARA NOVA APROVAÇÃO%" } },
+            order: [["id", "DESC"]], attributes: ["id"], transaction,
+        });
+        if (revisao) resumo.revisao = Number(revisao.id);
+    }
+    return resumo;
 }
 
 // Rota autenticada: a oficina gera o link do orçamento JÁ SALVO.
@@ -75,10 +86,11 @@ async function responderOrcamentoPublico(req, res) {
             status_orcamento: resposta,
             data_resposta_orcamento: new Date(),
             observacao_cliente: null,
-            status: aprovado ? "EM_ANDAMENTO" : "CANCELADA",
+            // Uma reprovação complementar não cancela os serviços já autorizados.
+            status: aprovado ? "EM_ANDAMENTO" : (ordem.status === "EM_ANDAMENTO" ? "EM_ANDAMENTO" : "CANCELADA"),
             motivo_cancelamento: aprovado ? null : "Orçamento recusado pelo cliente através do link de aprovação.",
         }, { transaction });
-        if (!aprovado) await liberarEstoqueDaOrdem({ ordemServicoId: ordem.id, usuarioId: null, transaction });
+        if (!aprovado && ordem.status === "CANCELADA") await liberarEstoqueDaOrdem({ ordemServicoId: ordem.id, usuarioId: null, transaction });
         await registrarLogOS({
             ordemServicoId: ordem.id, usuarioId: null,
             acao: `${aprovado ? "ORÇAMENTO APROVADO" : "ORÇAMENTO REPROVADO"} PELO CLIENTE VIA LINK DE WHATSAPP. Valor apresentado: R$ ${resumo.valor_total}. Versão: ${versaoOrcamento(resumo).slice(0, 12)}.`,

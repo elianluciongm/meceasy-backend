@@ -158,7 +158,7 @@ function escreverConteudoPdf(doc, ordem) {
         linhaInfo(doc, "Status da OS", traduzirStatus(ordem.status), 50, y);
         linhaInfo(doc, "Status do orçamento", traduzirStatusOrcamento(ordem.status_orcamento), 305, y);
         y += 38;
-        linhaInfo(doc, "Data de abertura", formatarDataHora(ordem.data_criacao || ordem.created_at), 50, y);
+        linhaInfo(doc, "Data de início", formatarDataHora(ordem.data_criacao || ordem.created_at), 50, y);
         linhaInfo(doc, "Data de conclusão", formatarDataHora(ordem.data_conclusao), 305, y);
         y += 52;
 

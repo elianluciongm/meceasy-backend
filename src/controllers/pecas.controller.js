@@ -169,19 +169,28 @@ async function listarMovimentacoes(req, res) {
 }
 
 async function deletarPeca(req, res) {
+    const transaction = await sequelize.transaction();
     try {
-        const peca = await Pecas.findByPk(req.params.id);
-        if (!peca) return res.status(404).json({ mensagem: "Peça não encontrada." });
-
-        const emUso = await PecaOS.count({ where: { peca_id: peca.id } });
-        if (emUso > 0) {
-            return res.status(409).json({ mensagem: "Esta peça já está vinculada a uma ordem de serviço e não pode ser excluída." });
+        const peca = await Pecas.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
+        if (!peca) {
+            await transaction.rollback();
+            return res.status(404).json({ mensagem: "Peça não encontrada." });
         }
-
-        await peca.destroy();
+        if (Number(peca.quantidade) > 0) {
+            await transaction.rollback();
+            return res.status(409).json({ mensagem: `A peça possui ${peca.quantidade} unidade(s) no estoque. Registre a saída de todo o estoque antes de excluí-la.` });
+        }
+        const emUso = await PecaOS.count({ where: { peca_id: peca.id }, transaction });
+        if (emUso > 0) {
+            await transaction.rollback();
+            return res.status(409).json({ mensagem: "Esta peça está vinculada a uma ordem de serviço e não pode ser excluída." });
+        }
+        await peca.destroy({ transaction });
+        await transaction.commit();
         emitirDadosAlterados("pecas", "excluida", peca.id);
         return res.status(200).json({ mensagem: "Peça excluída com sucesso." });
     } catch (error) {
+        if (!transaction.finished) await transaction.rollback();
         return res.status(500).json({ mensagem: "Erro ao excluir peça.", erro: error.message });
     }
 }
