@@ -27,6 +27,8 @@ const Pecas = sequelize.define(
         underscored: true,
         createdAt: "created_at",
         updatedAt: "updated_at",
+        paranoid: true,
+        deletedAt: "deleted_at",
     }
 );
 

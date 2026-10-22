@@ -190,7 +190,7 @@ async function deletarPeca(req, res) {
         await peca.destroy({ transaction });
         await transaction.commit();
         emitirDadosAlterados("pecas", "excluida", peca.id);
-        return res.status(200).json({ mensagem: "Peça excluída com sucesso." });
+        return res.status(200).json({ mensagem: "Peça removida da lista. O histórico de movimentações foi preservado." });
     } catch (error) {
         if (!transaction.finished) await transaction.rollback();
         return res.status(500).json({ mensagem: "Erro ao excluir peça.", erro: error.message });

@@ -20,7 +20,7 @@ async function listarLogs(req, res) {
                 include: [
                     { model: Usuario, as: "usuario", attributes: ["id", "nome", "perfil"] },
                     { model: OrdemServico, as: "ordem_servico", attributes: ["id", "status"] },
-                    { model: Pecas, as: "peca", attributes: ["id", "nome"] },
+                    { model: Pecas, as: "peca", attributes: ["id", "nome", "deleted_at"], paranoid: false },
                 ],
                 order: [["data", "DESC"], ["id", "DESC"]],
             }),
@@ -43,7 +43,7 @@ async function listarLogs(req, res) {
                 categoria: "ESTOQUE",
                 data: log.data,
                 data_local: log.get("data_local"),
-                acao: `${log.tipo === "ENTRADA" ? "ENTRADA" : "SAÍDA"} DE ESTOQUE: ${log.peca?.nome || `Peça #${log.peca_id}`} - ${log.quantidade} un.`,
+                acao: `${log.tipo === "ENTRADA" ? "ENTRADA" : "SAÍDA"} DE ESTOQUE: ${log.peca?.nome || `Peça #${log.peca_id}`} - ${log.quantidade} un.${log.peca?.deleted_at ? " (peça removida do cadastro)" : ""}`,
                 usuario: log.usuario,
                 ordem_servico_id: log.ordem_servico_id,
                 peca_id: log.peca_id,
