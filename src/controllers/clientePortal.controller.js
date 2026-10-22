@@ -1,4 +1,3 @@
-const { serializarFoto } = require("../services/acessoArquivos.service");
 const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcrypt");
@@ -9,7 +8,6 @@ const {
     Veiculo,
     VeiculoCliente,
     OrdemServico,
-    FotoVistoria,
     Pecas,
     Servico,
     PecaOS,
@@ -312,7 +310,6 @@ function serializarOrdemParaCliente(ordem) {
             .filter(log => /^(ORÇAMENTO APROVADO MANUALMENTE|ORÇAMENTO APROVADO PELO CLIENTE|ORÇAMENTO REVISTO PARA NOVA APROVAÇÃO)/.test(String(log.acao || "")))
             .sort((a, b) => Number(b.id) - Number(a.id))[0]?.acao?.startsWith("ORÇAMENTO APROVADO MANUALMENTE") === true,
         veiculo: dados.veiculo ? { id: dados.veiculo.id, placa: dados.veiculo.placa, modelo: dados.veiculo.modelo } : null,
-        fotos_vistoria: (dados.fotos_vistoria || []).map(serializarFoto),
         pecas_os: (dados.pecas_os || []).map((item) => ({
             id: item.id, quantidade: item.quantidade, valor_unitario: item.valor_unitario,
             peca: item.peca ? { nome: item.peca.nome } : null,
@@ -341,7 +338,6 @@ async function minhaAreaCliente(req, res) {
             include: [
                 { model: Cliente, as: "cliente" },
                 { model: Veiculo, as: "veiculo" },
-                { model: FotoVistoria, as: "fotos_vistoria" },
                 { model: PecaOS, as: "pecas_os", include: [{ model: Pecas, as: "peca" }] },
                 { model: ServicoOS, as: "servicos_os", include: [{ model: Servico, as: "servico" }] },
                 { model: LogOS, as: "logs", attributes: ["acao"] },

@@ -64,7 +64,7 @@ test('portal do cliente: omite anotações internas e rascunhos em qualquer etap
         assert.equal(os.logs, undefined);
         assert.equal(os.conclusao, null);
         assert.equal(os.solicitado, 'Barulho no motor');
-        assert.equal(os.fotos_vistoria[0].tratada, true);
+        assert.equal(os.fotos_vistoria, undefined);
     }
 });
 
@@ -86,6 +86,7 @@ test('GET minha-area retorna somente dados públicos de OS', async () => {
     assert.equal(os.conclusao, null);
     assert.equal(os.observacoes, undefined);
     assert.equal(os.logs, undefined);
+    assert.equal(os.fotos_vistoria, undefined);
     assert.equal(os.observacao_cliente, undefined);
     assert.equal(os.motivo_cancelamento, undefined);
     assert.equal(os.solicitado, 'Barulho no motor');

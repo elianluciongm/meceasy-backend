@@ -1,6 +1,7 @@
 const PDFDocument = require("pdfkit");
 const {
     OrdemServico,
+    sequelize,
     Cliente,
     Veiculo,
     Pecas,
@@ -25,6 +26,13 @@ function formatarDataHora(data) {
     if (!data) return "-";
     const valor = new Date(data);
     return Number.isNaN(valor.getTime()) ? "-" : valor.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
+}
+
+function formatarHorarioCivilBanco(valor) {
+    // Dados de log são gravados como hora local (timestamp without time zone).
+    const partes = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(valor || ""));
+    if (!partes) return "-";
+    return `${partes[3]}/${partes[2]}/${partes[1]} ${partes[4]}:${partes[5]}`;
 }
 
 function traduzirStatus(status) {
@@ -128,6 +136,9 @@ async function buscarOrdemComDados(id) {
             {
                 model: LogOS,
                 as: "logs",
+                ...(typeof sequelize?.fn === "function" && typeof sequelize?.col === "function"
+                    ? { attributes: { include: [[sequelize.fn("to_char", sequelize.col("logs.data"), 'YYYY-MM-DD"T"HH24:MI:SS.MS'), "data_local"]] } }
+                    : {}),
                 include: [{ model: Usuario, as: "usuario", attributes: ["id", "nome"] }],
             },
         ],
@@ -244,7 +255,9 @@ function escreverConteudoPdf(doc, ordem) {
         if (logManual) {
             y = textoGrande(doc, "Forma de registro", "Aprovação manual registrada pela oficina (sem assinatura digital do cliente).", y);
             y = textoGrande(doc, "Responsável pelo registro", logManual.usuario?.nome || "Usuário da oficina", y);
-            y = textoGrande(doc, "Confirmação registrada em", formatarDataHora(logManual.data), y);
+            y = textoGrande(doc, "Confirmação registrada em", formatarHorarioCivilBanco(logManual.get?.("data_local") || logManual.data_local || "" ) !== "-"
+                ? formatarHorarioCivilBanco(logManual.get?.("data_local") || logManual.data_local)
+                : formatarDataHora(logManual.data), y);
             // O texto do log pode conter anotações administrativas; não incluí-lo no PDF do cliente.
         } else {
             y = textoGrande(doc, "Forma de resposta", ordem.status_orcamento === "PENDENTE" ? "Aguardando autorização do cliente" : respostaViaLink ? "Resposta do cliente via link de WhatsApp" : "Resposta registrada no portal do cliente", y);

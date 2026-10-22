@@ -154,6 +154,8 @@ async function listarMovimentacoes(req, res) {
         if (!peca) return res.status(404).json({ mensagem: "Peça não encontrada." });
 
         const movimentacoes = await LogPeca.findAll({
+            // Banco: TIMESTAMP WITHOUT TIME ZONE em hora civil da oficina.
+            attributes: { include: [[sequelize.fn("to_char", sequelize.col("LogPeca.data"), 'YYYY-MM-DD"T"HH24:MI:SS.MS'), "data_local"]] },
             where: { peca_id: peca.id },
             include: [
                 { model: Usuario, as: "usuario", attributes: ["id", "nome", "perfil"] },
