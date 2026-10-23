@@ -21,6 +21,9 @@ const Veiculo = sequelize.define(
             allowNull: false,
         },
 
+        marca: { type: DataTypes.STRING(80), allowNull: true },
+        combustivel: { type: DataTypes.STRING(30), allowNull: true },
+
         observacoes: {
             type: DataTypes.TEXT,
             allowNull: true,

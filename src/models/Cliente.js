@@ -23,8 +23,19 @@ const Cliente = sequelize.define(
 
         email: {
             type: DataTypes.STRING(150),
-            allowNull: false,
+            allowNull: true,
             unique: true,
+        },
+
+        sem_email: {
+            type: DataTypes.BOOLEAN,
+            allowNull: false,
+            defaultValue: false,
+        },
+
+        endereco: {
+            type: DataTypes.STRING(255),
+            allowNull: true,
         },
 
         telefone: {

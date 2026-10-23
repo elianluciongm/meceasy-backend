@@ -1,5 +1,6 @@
 const { sequelize, Veiculo, VeiculoCliente, OrdemServico } = require("../models");
 const { emitirDadosAlterados } = require("../socket");
+const { dadosVeiculo } = require("../services/cadastroDados");
 
 async function listarVeiculos(req, res) {
     try {
@@ -39,73 +40,28 @@ async function buscarVeiculoPorId(req, res) {
 
 async function criarVeiculo(req, res) {
     try {
-        const { placa, modelo, observacoes } = req.body;
-
-        if (!placa || !modelo) {
-            return res.status(400).json({
-                mensagem: "Placa e modelo são obrigatórios.",
-            });
-        }
-
-        const veiculoExistente = await Veiculo.findOne({
-            where: { placa },
-        });
-
-        if (veiculoExistente) {
-            return res.status(400).json({
-                mensagem: "Já existe um veículo cadastrado com esta placa.",
-            });
-        }
-
-        const novoVeiculo = await Veiculo.create({
-            placa,
-            modelo,
-            observacoes,
-        });
-
-        emitirDadosAlterados("veiculos", "criado", novoVeiculo.id);
-        return res.status(201).json({
-            mensagem: "Veículo cadastrado com sucesso.",
-            veiculo: novoVeiculo,
-        });
-    } catch (error) {
-        return res.status(500).json({
-            mensagem: "Erro ao criar veículo.",
-            erro: error.message,
-        });
-    }
+        const dados = dadosVeiculo(req.body);
+        const existente = await Veiculo.findOne({ where: { placa: dados.placa } });
+        if (existente) return res.status(409).json({ mensagem: 'Já existe um veículo cadastrado com esta placa.' });
+        const veiculo = await Veiculo.create(dados);
+        emitirDadosAlterados('veiculos', 'criado', veiculo.id);
+        return res.status(201).json({ mensagem: 'Veículo cadastrado com sucesso.', veiculo });
+    } catch (error) { return responderErroVeiculo(res, error); }
 }
-
 async function atualizarVeiculo(req, res) {
     try {
-        const { id } = req.params;
-        const { placa, modelo, observacoes } = req.body;
-
-        const veiculo = await Veiculo.findByPk(id);
-
-        if (!veiculo) {
-            return res.status(404).json({
-                mensagem: "Veículo não encontrado.",
-            });
-        }
-
-        await veiculo.update({
-            placa,
-            modelo,
-            observacoes,
-        });
-
-        emitirDadosAlterados("veiculos", "atualizado", veiculo.id);
-        return res.status(200).json({
-            mensagem: "Veículo atualizado com sucesso.",
-            veiculo,
-        });
-    } catch (error) {
-        return res.status(500).json({
-            mensagem: "Erro ao atualizar veículo.",
-            erro: error.message,
-        });
-    }
+        const veiculo = await Veiculo.findByPk(req.params.id);
+        if (!veiculo) return res.status(404).json({ mensagem: 'Veículo não encontrado.' });
+        await veiculo.update(dadosVeiculo(req.body, veiculo));
+        emitirDadosAlterados('veiculos', 'atualizado', veiculo.id);
+        return res.status(200).json({ mensagem: 'Veículo atualizado com sucesso.', veiculo });
+    } catch (error) { return responderErroVeiculo(res, error); }
+}
+function responderErroVeiculo(res, error) {
+    if (error.status) return res.status(error.status).json({ mensagem: error.message });
+    if (error.name === 'SequelizeUniqueConstraintError') return res.status(409).json({ mensagem: 'Já existe um veículo com essa placa.' });
+    console.error('Erro no cadastro de veículo:', error);
+    return res.status(500).json({ mensagem: 'Erro ao salvar veículo.' });
 }
 
 async function deletarVeiculo(req, res) {
