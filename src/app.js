@@ -17,6 +17,7 @@ const clientePortalRoutes = require("./routes/clientePortal.routes");
 const pdfRoutes = require("./routes/pdf.routes");
 const midiaRoutes = require("./routes/midia.routes");
 const logRoutes = require("./routes/log.routes");
+const notificacaoOrcamentoRoutes = require("./routes/notificacaoOrcamento.routes");
 const orcamentoPublicoRoutes = require("./routes/orcamentoPublico.routes");
 
 const app = express();
@@ -60,5 +61,6 @@ app.use("/midia", midiaRoutes);
 app.use("/portal-cliente", clientePortalRoutes);
 app.use("/pdf", pdfRoutes);
 app.use("/logs", logRoutes);
+app.use("/notificacoes", notificacaoOrcamentoRoutes);
 
 module.exports = app;
