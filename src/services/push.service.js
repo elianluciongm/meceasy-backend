@@ -13,13 +13,19 @@ function configurarWebPush() {
         return false;
     }
 
-    webpush.setVapidDetails(subject, publicKey, privateKey);
-    pushConfigurado = true;
-    return true;
+    try {
+        webpush.setVapidDetails(subject, publicKey, privateKey);
+        pushConfigurado = true;
+        return true;
+    } catch (error) {
+        pushConfigurado = false;
+        console.error("[PUSH] Chaves VAPID inválidas:", error.message);
+        return false;
+    }
 }
 
 function obterChavePublicaVapid() {
-    return process.env.VAPID_PUBLIC_KEY || null;
+    return pushConfigurado ? process.env.VAPID_PUBLIC_KEY : null;
 }
 
 function validarAssinatura(subscription) {

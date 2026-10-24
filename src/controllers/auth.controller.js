@@ -60,10 +60,9 @@ async function login(req, res) {
             },
         });
     } catch (error) {
-        return res.status(500).json({
-            mensagem: "Erro ao realizar login.",
-            erro: error.message,
-        });
+        // Nunca registra credenciais ou hashes. O detalhe fica apenas no servidor.
+        console.error("[AUTH] Falha ao autenticar usuário:", error.name, error.message);
+        return res.status(500).json({ mensagem: "Não foi possível autenticar neste momento." });
     }
 }
 
