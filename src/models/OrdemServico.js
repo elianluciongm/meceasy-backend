@@ -1,5 +1,6 @@
 const { DataTypes } = require("sequelize");
 const sequelize = require("../config/database");
+const { normalizarTimestampOs } = require("../services/datasOs.service");
 
 const OrdemServico = sequelize.define(
     "OrdemServico",
@@ -60,11 +61,13 @@ const OrdemServico = sequelize.define(
             type: DataTypes.DATE,
             allowNull: true,
             defaultValue: DataTypes.NOW,
+            get() { return normalizarTimestampOs(this.getDataValue("data_criacao")); },
         },
 
         data_conclusao: {
             type: DataTypes.DATE,
             allowNull: true,
+            get() { return normalizarTimestampOs(this.getDataValue("data_conclusao")); },
         },
 
         status_orcamento: {

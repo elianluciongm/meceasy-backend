@@ -11,7 +11,7 @@ const {
     ServicoOS,
     LogOS,
 } = require("../models");
-const { converterDataHoraOficina, validarOrdemCronologica } = require("../services/datasOs.service");
+const { converterDataHoraOficina, validarOrdemCronologica, validarDataNaoFutura } = require("../services/datasOs.service");
 const {
     registrarLogOS,
     sincronizarPecas,
@@ -170,6 +170,7 @@ async function criarOrdemServico(req, res) {
             : (observacoes || null);
 
         const inicio = data_criacao ? converterDataHoraOficina(data_criacao, "Data e hora de início") : new Date();
+        validarDataNaoFutura(inicio, "Data e hora de início");
         const novaOrdem = await OrdemServico.create(
             {
                 cliente_id,
@@ -267,14 +268,25 @@ async function atualizarOrdemServico(req, res) {
             throw httpError("Solicitação é obrigatória.");
         }
         if (dados.solicitado !== undefined) dados.solicitado = String(dados.solicitado).trim();
-        if (req.body.data_criacao !== undefined) {
+        // Uma edição comum não pode alterar data/hora já registradas, nem mesmo
+        // se um cliente antigo reenviar a data convertida com fuso incorreto.
+        // Para corrigir uma data existente, é necessária intenção explícita.
+        if (req.body.corrigir_data_criacao === true) {
             dados.data_criacao = converterDataHoraOficina(req.body.data_criacao, "Data e hora de início");
+            validarDataNaoFutura(dados.data_criacao, "Data e hora de início");
         }
-        if (req.body.data_conclusao !== undefined && String(req.body.data_conclusao).trim()) {
-            if (!["CONCLUIDA", "ENCERRADA"].includes(dados.status || ordem.status)) {
-                throw httpError("Informe a data de conclusão somente ao concluir a OS.");
+        const concluindoAgora = dados.status === "CONCLUIDA" && ordem.status !== "CONCLUIDA";
+        if (req.body.corrigir_data_conclusao === true && !concluindoAgora &&
+            (dados.status || ordem.status) !== "CONCLUIDA") {
+            throw httpError("A conclusão só pode ser corrigida antes de entregar o veículo.");
+        }
+        if (concluindoAgora || req.body.corrigir_data_conclusao === true) {
+            if (req.body.data_conclusao !== undefined && String(req.body.data_conclusao).trim()) {
+                dados.data_conclusao = converterDataHoraOficina(req.body.data_conclusao, "Data e hora de conclusão");
+                validarDataNaoFutura(dados.data_conclusao, "Data e hora de conclusão");
+            } else if (req.body.corrigir_data_conclusao === true) {
+                throw httpError("Informe a data e hora corrigidas de conclusão.");
             }
-            dados.data_conclusao = converterDataHoraOficina(req.body.data_conclusao, "Data e hora de conclusão");
         }
 
 
