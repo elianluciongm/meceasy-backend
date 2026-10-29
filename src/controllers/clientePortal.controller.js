@@ -324,11 +324,11 @@ function serializarOrdemParaCliente(ordem) {
         veiculo: dados.veiculo ? { id: dados.veiculo.id, placa: dados.veiculo.placa, modelo: dados.veiculo.modelo } : null,
         pecas_os: (dados.pecas_os || []).map((item) => ({
             id: item.id, quantidade: item.quantidade, valor_unitario: item.valor_unitario,
-            peca: item.peca ? { nome: item.peca.nome } : null,
+            peca: item.peca ? { nome: String(item.peca.nome || "").replace(/^\[Compra direta\]\s*/i, "") } : null,
         })),
         servicos_os: (dados.servicos_os || []).map((item) => ({
             id: item.id, valor_servico: item.valor_servico,
-            servico: item.servico ? { descricao: item.servico.descricao } : null,
+            servico: item.servico ? { descricao: String(item.servico.descricao || "").replace(/^\[Avulso\]\s*/i, "") } : null,
         })),
     };
 }

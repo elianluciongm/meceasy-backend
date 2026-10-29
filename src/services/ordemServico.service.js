@@ -184,6 +184,16 @@ async function sincronizarPecas({ ordem, itensDesejados, usuarioId, transaction 
             if (Number(existente.peca_id) === pecaId) {
                 const diferenca = arredondarQuantidade(quantidade - Number(existente.quantidade));
                 if (diferenca !== 0) {
+                    // Peças compradas diretamente para a OS não são um estoque
+                    // convencional. Se a quantidade aumentar, registrar a
+                    // entrada virtual adicional antes do consumo correspondente.
+                    // Assim 3,5 + 1 é possível mesmo que o saldo virtual seja zero.
+                    if (diferenca > 0 && String(peca.nome).startsWith("[Compra direta] ")) {
+                        await ajustarEstoque({
+                            pecaId, delta: diferenca, usuarioId,
+                            ordemServicoId: ordem.id, transaction,
+                        });
+                    }
                     await ajustarEstoque({
                         pecaId,
                         delta: -diferenca,

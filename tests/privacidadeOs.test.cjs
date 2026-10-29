@@ -244,3 +244,16 @@ test('sessão do portal é persistente após conferir o código, mantendo OTP de
     assert.equal(res.body.token, 'mc_token');
     assert.equal(cliente.codigo_verificacao_hash, null);
 });
+
+test('portal mostra somente nomes de peças e serviços, sem identificadores internos', () => {
+    const { controller } = moduloPortal(ordemFake('EM_ANDAMENTO'));
+    const ordem = {
+        status: 'EM_ANDAMENTO', status_orcamento: 'PENDENTE',
+        pecas_os: [{ id: 1, quantidade: '3.500', valor_unitario: 50, peca: { nome: '[Compra direta] ÓLEO 5W30' } }],
+        servicos_os: [{ id: 2, valor_servico: 80, servico: { descricao: '[Avulso] Troca de óleo' } }],
+    };
+    const dados = controller.serializarOrdemParaCliente(ordem);
+    assert.equal(dados.pecas_os[0].peca.nome, 'ÓLEO 5W30');
+    assert.equal(dados.servicos_os[0].servico.descricao, 'Troca de óleo');
+    assert.equal(dados.pecas_os[0].quantidade, '3.500');
+});
