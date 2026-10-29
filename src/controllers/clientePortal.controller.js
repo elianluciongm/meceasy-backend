@@ -202,13 +202,28 @@ async function verificarCodigoCliente(req, res) {
             });
         }
 
-        await cliente.update({
-            codigo_verificacao_hash: null,
-            codigo_verificacao_expira_em: null,
-            codigo_verificacao_tentativas: 0,
-        });
-
-        const token = await criarSessao(cliente.id);
+        // A sessão e a invalidação do código devem ser atômicas: se a tabela
+        // cliente_sessao estiver indisponível, o código válido não é consumido.
+        const transacao = await sequelize.transaction();
+        let token;
+        try {
+            token = await criarSessao(cliente.id, { transaction: transacao });
+            await cliente.update({
+                codigo_verificacao_hash: null,
+                codigo_verificacao_expira_em: null,
+                codigo_verificacao_tentativas: 0,
+            }, { transaction: transacao });
+            await transacao.commit();
+        } catch (erroSessao) {
+            if (!transacao.finished) {
+                try {
+                    await transacao.rollback();
+                } catch (erroRollback) {
+                    console.error("[PORTAL] Falha ao reverter criação de sessão:", erroRollback.message);
+                }
+            }
+            throw erroSessao;
+        }
 
         return res.status(200).json({
             mensagem: "Acesso do cliente autorizado com sucesso.",
@@ -216,9 +231,14 @@ async function verificarCodigoCliente(req, res) {
             cliente: dadosPublicosCliente(cliente),
         });
     } catch (error) {
-        return res.status(500).json({
-            mensagem: "Erro ao verificar código de acesso.",
-            erro: error.message,
+        const codigoBanco = error?.original?.code || error?.parent?.code || error?.code;
+        if (codigoBanco === "42P01") {
+            console.error("[PORTAL] Tabela de sessões do cliente ausente. Execute a migração 2026-10-29-sessao-persistente-cliente.sql.");
+        } else {
+            console.error("[PORTAL] Erro ao verificar código de acesso:", error.message);
+        }
+        return res.status(503).json({
+            mensagem: "Não foi possível concluir o acesso agora. Tente novamente em instantes.",
         });
     }
 }

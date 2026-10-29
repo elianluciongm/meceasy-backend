@@ -12,9 +12,9 @@ function tokenPersistente(token) {
     return typeof token === "string" && /^mc_[a-f0-9]{64}$/.test(token);
 }
 
-async function criarSessao(clienteId) {
+async function criarSessao(clienteId, opcoes = {}) {
     const token = `mc_${crypto.randomBytes(32).toString("hex")}`;
-    await ClienteSessao.create({ cliente_id: clienteId, token_hash: hashToken(token) });
+    await ClienteSessao.create({ cliente_id: clienteId, token_hash: hashToken(token) }, opcoes);
     return token;
 }
 

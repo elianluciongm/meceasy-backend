@@ -230,19 +230,91 @@ test('sessão do portal é persistente após conferir o código, mantendo OTP de
         codigo_verificacao_tentativas: 0,
         async update(valores) { Object.assign(this, valores); },
     };
+    const eventos = [];
+    const transacao = {
+        finished: null,
+        async commit() { eventos.push('commit'); this.finished = 'commit'; },
+        async rollback() { eventos.push('rollback'); this.finished = 'rollback'; },
+    };
     const controller = mockRequire('../src/controllers/clientePortal.controller.js', {
         '../services/acessoArquivos.service': { serializarFoto: (foto) => foto },
         bcrypt: { compare: async () => true },
-        '../models': { Cliente: { findAll: async () => [cliente] } },
+        '../models': { sequelize: { transaction: async () => transacao }, Cliente: { findAll: async () => [cliente] } },
         '../services/ordemServico.service': {}, '../services/email.service': {},
         '../socket': {}, '../services/push.service': {},
-        '../services/clienteSessao.service': { criarSessao: async () => 'mc_token', revogarSessao: async () => {} },
+        '../services/clienteSessao.service': {
+            criarSessao: async (_id, opcoes) => {
+                assert.equal(opcoes.transaction, transacao);
+                eventos.push('criarSessao');
+                return 'mc_token';
+            },
+            revogarSessao: async () => {},
+        },
     });
     const res = resposta();
     await controller.verificarCodigoCliente({ body: { cpf_cnpj: cliente.cpf_cnpj, codigo: '123456' } }, res);
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.token, 'mc_token');
     assert.equal(cliente.codigo_verificacao_hash, null);
+    assert.deepEqual(eventos, ['criarSessao', 'commit']);
+});
+
+test('falha ao criar sessão persistente não consome o código de acesso válido', async () => {
+    const cliente = {
+        id: 7, cpf_cnpj: '12345678900', codigo_verificacao_hash: 'hash-valido',
+        codigo_verificacao_expira_em: new Date(Date.now() + 60000),
+        codigo_verificacao_tentativas: 0,
+        async update(dados) { Object.assign(this, dados); },
+    };
+    const eventos = [];
+    const transacao = {
+        finished: null,
+        async commit() { eventos.push('commit'); this.finished = 'commit'; },
+        async rollback() { eventos.push('rollback'); this.finished = 'rollback'; },
+    };
+    const controller = mockRequire('../src/controllers/clientePortal.controller.js', {
+        bcrypt: { compare: async () => true },
+        '../models': { sequelize: { transaction: async () => transacao }, Cliente: { findAll: async () => [cliente] } },
+        '../services/ordemServico.service': {}, '../services/email.service': {},
+        '../socket': {}, '../services/push.service': {},
+        '../services/clienteSessao.service': {
+            criarSessao: async () => { throw Object.assign(new Error('relation does not exist'), { parent: { code: '42P01' } }); },
+        },
+    });
+    const res = resposta();
+    await controller.verificarCodigoCliente({ body: { cpf_cnpj: cliente.cpf_cnpj, codigo: '123456' } }, res);
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.body.erro, undefined); // não divulgar mensagens internas do PostgreSQL
+    assert.equal(cliente.codigo_verificacao_hash, 'hash-valido');
+    assert.equal(cliente.codigo_verificacao_tentativas, 0);
+    assert.deepEqual(eventos, ['rollback']);
+});
+
+test('falha na invalidação do código também reverte a sessão recém-criada', async () => {
+    const cliente = {
+        id: 7, cpf_cnpj: '12345678900', codigo_verificacao_hash: 'hash-valido',
+        codigo_verificacao_expira_em: new Date(Date.now() + 60000),
+        codigo_verificacao_tentativas: 0,
+        async update() { throw new Error('banco indisponível'); },
+    };
+    const eventos = [];
+    const transacao = {
+        finished: null,
+        async commit() { eventos.push('commit'); this.finished = 'commit'; },
+        async rollback() { eventos.push('rollback'); this.finished = 'rollback'; },
+    };
+    const controller = mockRequire('../src/controllers/clientePortal.controller.js', {
+        bcrypt: { compare: async () => true },
+        '../models': { sequelize: { transaction: async () => transacao }, Cliente: { findAll: async () => [cliente] } },
+        '../services/ordemServico.service': {}, '../services/email.service': {},
+        '../socket': {}, '../services/push.service': {},
+        '../services/clienteSessao.service': { criarSessao: async () => { eventos.push('criarSessao'); return 'mc_token'; } },
+    });
+    const res = resposta();
+    await controller.verificarCodigoCliente({ body: { cpf_cnpj: cliente.cpf_cnpj, codigo: '123456' } }, res);
+    assert.equal(res.statusCode, 503);
+    assert.equal(cliente.codigo_verificacao_hash, 'hash-valido');
+    assert.deepEqual(eventos, ['criarSessao', 'rollback']);
 });
 
 test('portal mostra somente nomes de peças e serviços, sem identificadores internos', () => {
