@@ -5,6 +5,8 @@ const autenticarCliente = require("../middleware/clienteAuth.middleware");
 const {
     loginClienteCpf,
     verificarCodigoCliente,
+    atualizarSessaoCliente,
+    sairCliente,
     minhaAreaCliente,
     responderOrcamento,
     obterChavePublicaPush,
@@ -18,6 +20,8 @@ router.post("/login", loginClienteCpf);
 router.post("/verificar-codigo", verificarCodigoCliente);
 
 router.get("/minha-area", autenticarCliente, minhaAreaCliente);
+router.post("/sessao/atualizar", autenticarCliente, atualizarSessaoCliente);
+router.delete("/sessao", autenticarCliente, sairCliente);
 
 router.get("/push/vapid-public-key", autenticarCliente, obterChavePublicaPush);
 router.post("/push/subscribe", autenticarCliente, cadastrarAssinaturaPush);

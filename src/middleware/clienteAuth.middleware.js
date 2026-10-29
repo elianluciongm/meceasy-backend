@@ -1,47 +1,21 @@
-const jwt = require("jsonwebtoken");
-const { Cliente } = require("../models");
+const { autenticarToken } = require("../services/clienteSessao.service");
 
 async function autenticarCliente(req, res, next) {
+    const cabecalho = req.headers.authorization || "";
+    const partes = cabecalho.split(" ");
+    if (partes.length !== 2 || partes[0] !== "Bearer" || !partes[1]) {
+        return res.status(401).json({ mensagem: "Sessão do cliente não informada." });
+    }
     try {
-        const authHeader = req.headers.authorization;
-
-        if (!authHeader) {
-            return res.status(401).json({
-                mensagem: "Token não informado.",
-            });
-        }
-
-        const [, token] = authHeader.split(" ");
-
-        if (!token) {
-            return res.status(401).json({
-                mensagem: "Token inválido.",
-            });
-        }
-
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-        if (decoded.tipo !== "CLIENTE") {
-            return res.status(403).json({
-                mensagem: "Acesso permitido apenas para clientes.",
-            });
-        }
-
-        const cliente = await Cliente.findByPk(decoded.id);
-
-        if (!cliente) {
-            return res.status(404).json({
-                mensagem: "Cliente não encontrado.",
-            });
-        }
-
-        req.cliente = cliente;
-
+        const identidade = await autenticarToken(partes[1]);
+        if (!identidade) return res.status(401).json({ mensagem: "Sessão inválida. Entre novamente." });
+        req.cliente = identidade.cliente;
+        req.clienteSessao = identidade.sessao;
+        req.clienteSessaoLegada = identidade.legado;
         next();
     } catch (error) {
-        return res.status(401).json({
-            mensagem: "Token inválido ou expirado.",
-        });
+        console.error("[PORTAL] Erro ao consultar sessão:", error.message);
+        res.status(503).json({ mensagem: "Não foi possível validar a sessão. Tente novamente." });
     }
 }
 

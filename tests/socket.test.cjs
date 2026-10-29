@@ -33,6 +33,12 @@ function configurarSocket() {
       if (request === 'socket.io') return { Server: ServidorFalso };
       if (request === 'jsonwebtoken') return jwt;
       if (request === '../models') return models;
+      if (request === '../services/clienteSessao.service') return {
+        tokenPersistente: token => token.startsWith('mc_'),
+        hashToken: token => token,
+        autenticarToken: async token => token === 'cliente' || token === 'mc_persistente'
+          ? { cliente: { id: 11 } } : null,
+      };
     }
     return original.apply(this, arguments);
   };
@@ -51,6 +57,7 @@ function configurarSocket() {
 test('Socket: isola a sala do cliente da sala administrativa, sem CPF/PII no aviso', async () => {
   const { modulo, mensagens, autenticar } = configurarSocket();
   assert.deepEqual((await autenticar('cliente')).socket.salas, ['cliente:11']);
+  assert.deepEqual((await autenticar('mc_persistente')).socket.salas, ['cliente:11']);
   assert.deepEqual((await autenticar('admin')).socket.salas, ['usuarios:internos']);
   assert.deepEqual((await autenticar('mecanico')).socket.salas, ['usuarios:internos']);
   modulo.emitirOrdemAtualizada({ id: 91, cliente_id: 11, status: 'EM_ANDAMENTO', status_orcamento: 'APROVADO' });

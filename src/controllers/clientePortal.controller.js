@@ -1,5 +1,4 @@
 const crypto = require("crypto");
-const jwt = require("jsonwebtoken");
 const bcrypt = require("bcrypt");
 
 const {
@@ -16,7 +15,8 @@ const {
 } = require("../models");
 const { registrarLogOS, liberarEstoqueDaOrdem } = require("../services/ordemServico.service");
 const { enviarCodigoVerificacao } = require("../services/email.service");
-const { emitirOrdemAtualizada } = require("../socket");
+const { emitirOrdemAtualizada, desconectarSessaoCliente } = require("../socket");
+const { criarSessao, revogarSessao } = require("../services/clienteSessao.service");
 const {
     obterChavePublicaVapid,
     salvarAssinatura,
@@ -34,19 +34,6 @@ function limparDocumento(documento) {
 
 function gerarCodigoVerificacao() {
     return String(crypto.randomInt(100000, 1000000));
-}
-
-function gerarTokenCliente(cliente) {
-    return jwt.sign(
-        {
-            id: cliente.id,
-            tipo: "CLIENTE",
-        },
-        process.env.JWT_SECRET,
-        {
-            expiresIn: "7d",
-        }
-    );
 }
 
 function dadosPublicosCliente(cliente) {
@@ -221,7 +208,7 @@ async function verificarCodigoCliente(req, res) {
             codigo_verificacao_tentativas: 0,
         });
 
-        const token = gerarTokenCliente(cliente);
+        const token = await criarSessao(cliente.id);
 
         return res.status(200).json({
             mensagem: "Acesso do cliente autorizado com sucesso.",
@@ -233,6 +220,31 @@ async function verificarCodigoCliente(req, res) {
             mensagem: "Erro ao verificar código de acesso.",
             erro: error.message,
         });
+    }
+}
+
+async function atualizarSessaoCliente(req, res) {
+    try {
+        // Clientes com JWT antigo são migrados para uma sessão persistente.
+        // Se já usa a nova sessão, não duplica registros.
+        const token = req.clienteSessaoLegada
+            ? await criarSessao(req.cliente.id)
+            : req.headers.authorization.slice(7);
+        return res.json({ token });
+    } catch (error) {
+        console.error("[PORTAL] Erro ao atualizar sessão:", error.message);
+        return res.status(503).json({ mensagem: "Não foi possível atualizar a sessão." });
+    }
+}
+
+async function sairCliente(req, res) {
+    try {
+        await revogarSessao(req.clienteSessao);
+        desconectarSessaoCliente(req.headers.authorization.slice(7));
+        return res.status(204).send();
+    } catch (error) {
+        console.error("[PORTAL] Erro ao revogar sessão:", error.message);
+        return res.status(503).json({ mensagem: "Não foi possível encerrar a sessão no servidor." });
     }
 }
 
@@ -436,6 +448,8 @@ async function responderOrcamento(req, res) {
 module.exports = {
     loginClienteCpf,
     verificarCodigoCliente,
+    atualizarSessaoCliente,
+    sairCliente,
     minhaAreaCliente,
     responderOrcamento,
     obterChavePublicaPush,

@@ -1,6 +1,7 @@
 const { Server } = require("socket.io");
 const jwt = require("jsonwebtoken");
-const { Cliente, Usuario } = require("../models");
+const { Usuario } = require("../models");
+const { autenticarToken, hashToken, tokenPersistente } = require("../services/clienteSessao.service");
 
 const PERFIS_INTERNOS = new Set(["ADMINISTRADOR", "GERENTE", "MECANICO"]);
 const SALA_INTERNA = "usuarios:internos";
@@ -16,17 +17,21 @@ function erroSessao(mensagem) {
 async function autenticarConexao(socket, next) {
     const token = socket.handshake.auth?.token;
     if (!token) return next(erroSessao("Token não informado."));
-    let decoded;
     try {
-        decoded = jwt.verify(token, process.env.JWT_SECRET);
-    } catch {
-        return next(erroSessao("Token inválido ou expirado."));
-    }
-    try {
+        if (tokenPersistente(token)) {
+            const identidade = await autenticarToken(token);
+            if (!identidade) return next(erroSessao("Sessão do cliente inválida."));
+            socket.data.identidade = { tipo: "CLIENTE", id: identidade.cliente.id };
+            socket.data.clienteTokenHash = hashToken(token);
+            return next();
+        }
+        let decoded;
+        try { decoded = jwt.verify(token, process.env.JWT_SECRET); }
+        catch { return next(erroSessao("Token inválido ou expirado.")); }
         if (decoded.tipo === "CLIENTE") {
-            const cliente = await Cliente.findByPk(decoded.id);
-            if (!cliente) return next(erroSessao("Cliente não encontrado."));
-            socket.data.identidade = { tipo: "CLIENTE", id: cliente.id };
+            const identidade = await autenticarToken(token);
+            if (!identidade) return next(erroSessao("Cliente não encontrado."));
+            socket.data.identidade = { tipo: "CLIENTE", id: identidade.cliente.id };
             return next();
         }
 
@@ -40,8 +45,19 @@ async function autenticarConexao(socket, next) {
         socket.data.identidade = { tipo: "INTERNO", id: usuario.id };
         return next();
     } catch (error) {
+        if (error.name === "JsonWebTokenError" || error.name === "TokenExpiredError") {
+            return next(erroSessao("Token inválido ou expirado."));
+        }
         console.error("[SOCKET] Falha temporária na autenticação:", error.message);
         return next(new Error("Não foi possível autenticar o canal em tempo real. Tente novamente."));
+    }
+}
+
+function desconectarSessaoCliente(token) {
+    if (!io || !tokenPersistente(token)) return;
+    const hash = hashToken(token);
+    for (const socket of io.sockets.sockets.values()) {
+        if (socket.data.clienteTokenHash === hash) socket.disconnect(true);
     }
 }
 
@@ -106,4 +122,4 @@ function emitirOrdemExcluida(ordem) {
     emitirDadosAlterados("ordens-servico", "excluida", ordem.id);
 }
 
-module.exports = { inicializarSocket, emitirDadosAlterados, emitirOrdemAtualizada, emitirOrdemCriada, emitirOrdemExcluida };
+module.exports = { inicializarSocket, emitirDadosAlterados, emitirOrdemAtualizada, emitirOrdemCriada, emitirOrdemExcluida, desconectarSessaoCliente };

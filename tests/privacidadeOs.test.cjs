@@ -37,6 +37,7 @@ function moduloPortal(ordem, eventos = []) {
         },
         '../services/email.service': {},
         '../socket': { emitirOrdemAtualizada: () => eventos.push('socket') },
+        '../services/clienteSessao.service': { criarSessao: async () => 'mc_token', revogarSessao: async () => {} },
         '../services/push.service': {
             enviarNotificacaoOrcamento: async () => eventos.push('push'),
         },
@@ -144,6 +145,7 @@ function moduloAtualizarOrdem(status = 'EM_ANDAMENTO') {
             ajustarEstoque: async () => {}, liberarEstoqueDaOrdem: async () => {},
         },
         '../socket': { emitirOrdemAtualizada: () => eventos.push('socket') },
+        '../services/clienteSessao.service': { criarSessao: async () => 'mc_token', revogarSessao: async () => {} },
         '../services/push.service': { enviarNotificacaoStatusOS: async () => {}, enviarNotificacaoOrcamento: async () => {} },
     });
     return { controller, os, eventos };
@@ -221,8 +223,7 @@ test('portal não envia observações internas, CPF em objetos desnecessários n
     assert.equal(serializado.servicos_os[0].servico.descricao, 'Troca');
 });
 
-test('sessão do portal vale sete dias após conferir o código, mantendo OTP de uso único', async () => {
-    let configuracao;
+test('sessão do portal é persistente após conferir o código, mantendo OTP de uso único', async () => {
     const cliente = {
         id: 3, nome: 'Cliente', cpf_cnpj: '12345678900',
         codigo_verificacao_hash: 'hash', codigo_verificacao_expira_em: new Date(Date.now() + 60000),
@@ -231,16 +232,15 @@ test('sessão do portal vale sete dias após conferir o código, mantendo OTP de
     };
     const controller = mockRequire('../src/controllers/clientePortal.controller.js', {
         '../services/acessoArquivos.service': { serializarFoto: (foto) => foto },
-        jsonwebtoken: { sign(_dados, _secret, opcoes) { configuracao = opcoes; return 'token-7-dias'; } },
         bcrypt: { compare: async () => true },
         '../models': { Cliente: { findAll: async () => [cliente] } },
         '../services/ordemServico.service': {}, '../services/email.service': {},
         '../socket': {}, '../services/push.service': {},
+        '../services/clienteSessao.service': { criarSessao: async () => 'mc_token', revogarSessao: async () => {} },
     });
     const res = resposta();
     await controller.verificarCodigoCliente({ body: { cpf_cnpj: cliente.cpf_cnpj, codigo: '123456' } }, res);
     assert.equal(res.statusCode, 200);
-    assert.equal(configuracao.expiresIn, '7d');
-    assert.equal(res.body.token, 'token-7-dias');
+    assert.equal(res.body.token, 'mc_token');
     assert.equal(cliente.codigo_verificacao_hash, null);
 });
