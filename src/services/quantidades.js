@@ -12,4 +12,9 @@ function quantidadeDecimal(valor, campo = "Quantidade", permitirZero = false) {
     return numero;
 }
 function arredondarQuantidade(valor) { return Math.round((Number(valor) + Number.EPSILON) * 1000) / 1000; }
-module.exports = { quantidadeDecimal, arredondarQuantidade };
+// O PostgreSQL retorna NUMERIC(12,3) como string (ex.: "3.500" = 3,5).
+// Usar apenas para apresentar quantidades, nunca para calcular ou salvar.
+function mostrarQuantidade(valor) {
+    return Number(valor ?? 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+}
+module.exports = { quantidadeDecimal, arredondarQuantidade, mostrarQuantidade };

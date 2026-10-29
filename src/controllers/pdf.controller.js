@@ -1,4 +1,5 @@
 const PDFDocument = require("pdfkit");
+const { mostrarQuantidade } = require("../services/quantidades");
 const {
     OrdemServico,
     sequelize,
@@ -206,7 +207,7 @@ function escreverConteudoPdf(doc, ordem) {
                 const subtotal = Number(item.quantidade) * Number(item.valor_unitario);
                 y = linhaTabela(
                     doc,
-                    [(item.peca?.nome || `Peça #${item.peca_id}`).replace("[Compra direta] ", ""), item.quantidade, formatarValor(item.valor_unitario), formatarValor(subtotal)],
+                    [(item.peca?.nome || `Peça #${item.peca_id}`).replace("[Compra direta] ", ""), mostrarQuantidade(item.quantidade), formatarValor(item.valor_unitario), formatarValor(subtotal)],
                     colPecas,
                     y
                 );

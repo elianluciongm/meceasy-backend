@@ -7,7 +7,7 @@ const {
     LogPeca,
 } = require("../models");
 const { literal } = require("sequelize");
-const { quantidadeDecimal, arredondarQuantidade } = require("./quantidades");
+const { quantidadeDecimal, arredondarQuantidade, mostrarQuantidade } = require("./quantidades");
 // data é TIMESTAMP WITHOUT TIME ZONE no banco. Gravar a hora civil da oficina,
 // não o UTC do servidor, evita um deslocamento de 3h na interface.
 const horarioOficinaSql = () => literal("(CURRENT_TIMESTAMP AT TIME ZONE 'America/Sao_Paulo')");
@@ -90,7 +90,7 @@ async function ajustarEstoque({
 
     if (novaQuantidade < -0.000001) {
         const erro = new Error(
-            `Estoque insuficiente para a peça "${peca.nome}". Disponível: ${peca.quantidade}.`
+            `Estoque insuficiente para a peça "${peca.nome}". Disponível: ${mostrarQuantidade(peca.quantidade)}.`
         );
         erro.status = 400;
         throw erro;
@@ -227,7 +227,7 @@ async function sincronizarPecas({ ordem, itensDesejados, usuarioId, transaction 
                 await registrarLogOS({
                     ordemServicoId: ordem.id,
                     usuarioId,
-                    acao: `PEÇA ATUALIZADA NA OS: ${peca.nome} - ${quantidade} un.`,
+                    acao: `PEÇA ATUALIZADA NA OS: ${peca.nome} - ${mostrarQuantidade(quantidade)} un.`,
                     transaction,
                 });
             }
@@ -256,8 +256,8 @@ async function sincronizarPecas({ ordem, itensDesejados, usuarioId, transaction 
                 ordemServicoId: ordem.id,
                 usuarioId,
                 acao: manualNovo
-                    ? `PEÇA MANUAL / COMPRA DIRETA ADICIONADA À OS: ${peca.nome.replace("[Compra direta] ", "")} - ${quantidade} un.`
-                    : `PEÇA ADICIONADA À OS: ${peca.nome} - ${quantidade} un.`,
+                    ? `PEÇA MANUAL / COMPRA DIRETA ADICIONADA À OS: ${peca.nome.replace("[Compra direta] ", "")} - ${mostrarQuantidade(quantidade)} un.`
+                    : `PEÇA ADICIONADA À OS: ${peca.nome} - ${mostrarQuantidade(quantidade)} un.`,
                 transaction,
             });
         }
@@ -281,7 +281,7 @@ async function sincronizarPecas({ ordem, itensDesejados, usuarioId, transaction 
         await registrarLogOS({
             ordemServicoId: ordem.id,
             usuarioId,
-            acao: `PEÇA REMOVIDA DA OS: ${peca?.nome || `ID ${existente.peca_id}`} - ${existente.quantidade} un.`,
+            acao: `PEÇA REMOVIDA DA OS: ${peca?.nome || `ID ${existente.peca_id}`} - ${mostrarQuantidade(existente.quantidade)} un.`,
             transaction,
         });
     }

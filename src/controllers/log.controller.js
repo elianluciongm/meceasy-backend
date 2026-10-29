@@ -1,4 +1,5 @@
 const { LogOS, LogPeca, Usuario, OrdemServico, Pecas, sequelize } = require("../models");
+const { mostrarQuantidade } = require("../services/quantidades");
 const horarioLocalSql = (modelo) => [
     sequelize.fn("to_char", sequelize.col(`${modelo}.data`), 'YYYY-MM-DD"T"HH24:MI:SS.MS'),
     "data_local",
@@ -43,7 +44,7 @@ async function listarLogs(req, res) {
                 categoria: "ESTOQUE",
                 data: log.data,
                 data_local: log.get("data_local"),
-                acao: `${log.tipo === "ENTRADA" ? "ENTRADA" : "SAÍDA"} DE ESTOQUE: ${log.peca?.nome || `Peça #${log.peca_id}`} - ${log.quantidade} un.${log.peca?.deleted_at ? " (peça removida do cadastro)" : ""}`,
+                acao: `${log.tipo === "ENTRADA" ? "ENTRADA" : "SAÍDA"} DE ESTOQUE: ${log.peca?.nome || `Peça #${log.peca_id}`} - ${mostrarQuantidade(log.quantidade)} un.${log.peca?.deleted_at ? " (peça removida do cadastro)" : ""}`,
                 usuario: log.usuario,
                 ordem_servico_id: log.ordem_servico_id,
                 peca_id: log.peca_id,

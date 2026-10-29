@@ -2,7 +2,7 @@ const { Op } = require("sequelize");
 const { sequelize, Pecas, PecaOS, LogPeca, Usuario, OrdemServico } = require("../models");
 const { registrarMovimentacaoPeca } = require("../services/ordemServico.service");
 const { emitirDadosAlterados } = require("../socket");
-const { quantidadeDecimal, arredondarQuantidade } = require("../services/quantidades");
+const { quantidadeDecimal, arredondarQuantidade, mostrarQuantidade } = require("../services/quantidades");
 
 async function listarPecas(req, res) {
     try {
@@ -116,7 +116,7 @@ async function registrarMovimentacao(req, res) {
         const novaQuantidade = arredondarQuantidade(tipoNormalizado === "ENTRADA" ? atual + qtd : atual - qtd);
         if (novaQuantidade < -0.000001) {
             await transaction.rollback();
-            return res.status(400).json({ mensagem: `Estoque insuficiente. Quantidade disponível: ${atual}.` });
+            return res.status(400).json({ mensagem: `Estoque insuficiente. Quantidade disponível: ${mostrarQuantidade(atual)}.` });
         }
 
         await peca.update({ quantidade: novaQuantidade }, { transaction });
@@ -174,7 +174,7 @@ async function deletarPeca(req, res) {
         }
         if (Number(peca.quantidade) > 0) {
             await transaction.rollback();
-            return res.status(409).json({ mensagem: `A peça possui ${peca.quantidade} unidade(s) no estoque. Registre a saída de todo o estoque antes de excluí-la.` });
+            return res.status(409).json({ mensagem: `A peça possui ${mostrarQuantidade(peca.quantidade)} unidade(s) no estoque. Registre a saída de todo o estoque antes de excluí-la.` });
         }
         const emUso = await PecaOS.count({ where: { peca_id: peca.id }, transaction });
         if (emUso > 0) {
