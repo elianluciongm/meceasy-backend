@@ -75,9 +75,13 @@ test('conclusão exige orçamento atual aprovado', async () => {
   assert.match(c.res.data.mensagem,/orçamento/i);
 });
 
-test('data de início pode ser retroativa e conclusão precisa ser posterior', async () => {
+test('data de início não muda por reenvio acidental; correção explícita permite data retroativa', async () => {
   const c=preparar();
   c.req.body={ data_criacao:'2026-10-20T07:30', status:'EM_ANDAMENTO' };
+  await c.controller.atualizarOrdemServico(c.req,c.res);
+  assert.equal(c.res.code,200);
+  assert.equal(c.ordem.data_criacao.toISOString(),'2026-10-21T13:00:00.000Z');
+  c.req.body={ data_criacao:'2026-10-20T07:30', corrigir_data_criacao: true, status:'EM_ANDAMENTO' };
   await c.controller.atualizarOrdemServico(c.req,c.res);
   assert.equal(c.res.code,200);
   assert.equal(c.ordem.data_criacao.toISOString(),'2026-10-20T10:30:00.000Z');

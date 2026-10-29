@@ -7,6 +7,7 @@ const {
     LogPeca,
 } = require("../models");
 const { literal } = require("sequelize");
+const { quantidadeDecimal, arredondarQuantidade } = require("./quantidades");
 // data é TIMESTAMP WITHOUT TIME ZONE no banco. Gravar a hora civil da oficina,
 // não o UTC do servidor, evita um deslocamento de 3h na interface.
 const horarioOficinaSql = () => literal("(CURRENT_TIMESTAMP AT TIME ZONE 'America/Sao_Paulo')");
@@ -85,9 +86,9 @@ async function ajustarEstoque({
     }
 
     // delta positivo adiciona estoque; negativo consome estoque.
-    const novaQuantidade = Number(peca.quantidade) + Number(delta);
+    const novaQuantidade = arredondarQuantidade(Number(peca.quantidade) + Number(delta));
 
-    if (novaQuantidade < 0) {
+    if (novaQuantidade < -0.000001) {
         const erro = new Error(
             `Estoque insuficiente para a peça "${peca.nome}". Disponível: ${peca.quantidade}.`
         );
@@ -121,7 +122,7 @@ async function sincronizarPecas({ ordem, itensDesejados, usuarioId, transaction 
     const pecasInformadas = new Set();
 
     for (const bruto of itensDesejados) {
-        const quantidade = inteiroPositivo(bruto.quantidade, "Quantidade da peça");
+        const quantidade = quantidadeDecimal(bruto.quantidade, "Quantidade da peça");
         const valorUnitario = numeroNaoNegativo(bruto.valor_unitario ?? 0, "Valor unitário");
         const manualNovo = bruto.manual === true && !bruto.peca_id && !bruto.id;
 
@@ -181,7 +182,7 @@ async function sincronizarPecas({ ordem, itensDesejados, usuarioId, transaction 
             idsMantidos.add(Number(existente.id));
 
             if (Number(existente.peca_id) === pecaId) {
-                const diferenca = quantidade - Number(existente.quantidade);
+                const diferenca = arredondarQuantidade(quantidade - Number(existente.quantidade));
                 if (diferenca !== 0) {
                     await ajustarEstoque({
                         pecaId,

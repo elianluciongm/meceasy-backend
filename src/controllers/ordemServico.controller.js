@@ -97,6 +97,16 @@ async function validarRelacionamentos({ cliente_id, veiculo_id, usuario_id, tran
     }
 }
 
+function validarKmEntrada(valor) {
+    if (valor === undefined) return undefined;
+    if (valor === null || String(valor).trim() === "") return null;
+    const km = Number(valor);
+    if (!Number.isSafeInteger(km) || km < 0 || km > 9999999) {
+        throw httpError("Informe a quilometragem de entrada em km, como um número inteiro entre 0 e 9.999.999.");
+    }
+    return km;
+}
+
 function validarStatus(status, motivoCancelamento) {
     if (status !== undefined && !STATUS_VALIDOS.includes(status)) {
         throw httpError("Status da ordem de serviço inválido.");
@@ -142,6 +152,7 @@ async function criarOrdemServico(req, res) {
             cliente_id,
             veiculo_id,
             solicitado,
+            km_entrada,
             observacoes,
             nova_observacao,
             conclusao,
@@ -177,6 +188,7 @@ async function criarOrdemServico(req, res) {
                 veiculo_id,
                 usuario_id,
                 solicitado: solicitado.trim(),
+                km_entrada: validarKmEntrada(km_entrada) ?? null,
                 observacoes: observacoesIniciais,
                 conclusao: String(conclusao || "").trim() || null,
                 status,
@@ -254,6 +266,7 @@ async function atualizarOrdemServico(req, res) {
             "veiculo_id",
             "solicitado",
             "observacoes",
+            "km_entrada",
             "conclusao",
             "status",
             "orcamento_pdf",
@@ -264,6 +277,7 @@ async function atualizarOrdemServico(req, res) {
             if (req.body[campo] !== undefined) dados[campo] = req.body[campo];
         }
 
+        if (dados.km_entrada !== undefined) dados.km_entrada = validarKmEntrada(dados.km_entrada);
         if (dados.solicitado !== undefined && !String(dados.solicitado).trim()) {
             throw httpError("Solicitação é obrigatória.");
         }
@@ -405,7 +419,7 @@ async function atualizarOrdemServico(req, res) {
             });
         }
 
-        const camposGerais = ["cliente_id", "veiculo_id", "solicitado", "conclusao", "data_criacao", "data_conclusao"];
+        const camposGerais = ["cliente_id", "veiculo_id", "km_entrada", "solicitado", "conclusao", "data_criacao", "data_conclusao"];
         const alterouDadosGerais = camposGerais.some(
             (campo) => dados[campo] !== undefined && String(dados[campo] ?? "") !== String(antes[campo] ?? "")
         );

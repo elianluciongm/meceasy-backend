@@ -16,7 +16,7 @@ const Pecas = sequelize.define(
         },
 
         quantidade: {
-            type: DataTypes.INTEGER,
+            type: DataTypes.DECIMAL(12, 3),
             allowNull: false,
             defaultValue: 0,
         },

@@ -2,6 +2,7 @@ const { Op } = require("sequelize");
 const { sequelize, Pecas, PecaOS, LogPeca, Usuario, OrdemServico } = require("../models");
 const { registrarMovimentacaoPeca } = require("../services/ordemServico.service");
 const { emitirDadosAlterados } = require("../socket");
+const { quantidadeDecimal, arredondarQuantidade } = require("../services/quantidades");
 
 async function listarPecas(req, res) {
     try {
@@ -34,11 +35,7 @@ async function criarPeca(req, res) {
             return res.status(400).json({ mensagem: "Nome da peça é obrigatório." });
         }
 
-        const quantidadeInicial = Number(quantidade ?? 0);
-        if (!Number.isInteger(quantidadeInicial) || quantidadeInicial < 0) {
-            await transaction.rollback();
-            return res.status(400).json({ mensagem: "Quantidade deve ser um número inteiro maior ou igual a zero." });
-        }
+        const quantidadeInicial = quantidadeDecimal(quantidade ?? 0, "Quantidade inicial", true);
 
         const novaPeca = await Pecas.create(
             { nome: nome.trim(), quantidade: quantidadeInicial },
@@ -60,7 +57,7 @@ async function criarPeca(req, res) {
         return res.status(201).json({ mensagem: "Peça cadastrada com sucesso.", peca: novaPeca });
     } catch (error) {
         await transaction.rollback();
-        return res.status(500).json({ mensagem: "Erro ao criar peça.", erro: error.message });
+        return res.status(error.status || 500).json({ mensagem: error.status ? error.message : "Erro ao criar peça.", erro: error.status ? undefined : error.message });
     }
 }
 
@@ -90,16 +87,13 @@ async function registrarMovimentacao(req, res) {
     try {
         const { tipo, quantidade, ordem_servico_id } = req.body;
         const tipoNormalizado = String(tipo || "").toUpperCase();
-        const qtd = Number(quantidade);
+        const qtd = quantidadeDecimal(quantidade, "Quantidade");
 
         if (!["ENTRADA", "SAIDA"].includes(tipoNormalizado)) {
             await transaction.rollback();
             return res.status(400).json({ mensagem: "Tipo de movimentação deve ser ENTRADA ou SAIDA." });
         }
-        if (!Number.isInteger(qtd) || qtd <= 0) {
-            await transaction.rollback();
-            return res.status(400).json({ mensagem: "Quantidade deve ser um número inteiro maior que zero." });
-        }
+
 
         const peca = await Pecas.findByPk(req.params.id, {
             transaction,
@@ -119,8 +113,8 @@ async function registrarMovimentacao(req, res) {
         }
 
         const atual = Number(peca.quantidade);
-        const novaQuantidade = tipoNormalizado === "ENTRADA" ? atual + qtd : atual - qtd;
-        if (novaQuantidade < 0) {
+        const novaQuantidade = arredondarQuantidade(tipoNormalizado === "ENTRADA" ? atual + qtd : atual - qtd);
+        if (novaQuantidade < -0.000001) {
             await transaction.rollback();
             return res.status(400).json({ mensagem: `Estoque insuficiente. Quantidade disponível: ${atual}.` });
         }
@@ -144,7 +138,7 @@ async function registrarMovimentacao(req, res) {
         });
     } catch (error) {
         await transaction.rollback();
-        return res.status(500).json({ mensagem: "Erro ao registrar movimentação de estoque.", erro: error.message });
+        return res.status(error.status || 500).json({ mensagem: error.status ? error.message : "Erro ao registrar movimentação de estoque.", erro: error.status ? undefined : error.message });
     }
 }
 

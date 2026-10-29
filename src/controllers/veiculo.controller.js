@@ -1,4 +1,24 @@
 const { sequelize, Veiculo, VeiculoCliente, OrdemServico } = require("../models");
+
+async function adicionarUltimaKm(veiculos) {
+    const { Op } = require("sequelize");
+    const historico = await OrdemServico.findAll({
+        where: { km_entrada: { [Op.ne]: null } },
+        attributes: ["id", "veiculo_id", "km_entrada"],
+        order: [["data_criacao", "DESC"], ["id", "DESC"]],
+    });
+    const kmPorVeiculo = new Map();
+    for (const os of historico) {
+        if (!kmPorVeiculo.has(Number(os.veiculo_id))) {
+            kmPorVeiculo.set(Number(os.veiculo_id), { km: os.km_entrada, os: os.id });
+        }
+    }
+    return veiculos.map(veiculo => {
+        const dados = typeof veiculo.toJSON === "function" ? veiculo.toJSON() : veiculo;
+        const ultima = kmPorVeiculo.get(Number(dados.id));
+        return { ...dados, ultima_km_entrada: ultima?.km ?? null, ultima_km_os_id: ultima?.os ?? null };
+    });
+}
 const { emitirDadosAlterados } = require("../socket");
 const { dadosVeiculo } = require("../services/cadastroDados");
 
@@ -8,7 +28,7 @@ async function listarVeiculos(req, res) {
             order: [["id", "ASC"]],
         });
 
-        return res.status(200).json(veiculos);
+        return res.status(200).json(await adicionarUltimaKm(veiculos));
     } catch (error) {
         return res.status(500).json({
             mensagem: "Erro ao listar veículos.",
@@ -29,7 +49,7 @@ async function buscarVeiculoPorId(req, res) {
             });
         }
 
-        return res.status(200).json(veiculo);
+        return res.status(200).json((await adicionarUltimaKm([veiculo]))[0]);
     } catch (error) {
         return res.status(500).json({
             mensagem: "Erro ao buscar veículo.",

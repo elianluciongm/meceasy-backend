@@ -26,6 +26,12 @@ const OrdemServico = sequelize.define(
             allowNull: false,
         },
 
+        km_entrada: {
+            type: DataTypes.INTEGER,
+            allowNull: true,
+            validate: { min: 0, max: 9999999 },
+        },
+
         solicitado: {
             type: DataTypes.TEXT,
             allowNull: false,

@@ -27,9 +27,9 @@ const LogPeca = sequelize.define(
             validate: { isIn: [["ENTRADA", "SAIDA"]] },
         },
         quantidade: {
-            type: DataTypes.INTEGER,
+            type: DataTypes.DECIMAL(12, 3),
             allowNull: false,
-            validate: { min: 1 },
+            validate: { min: 0.001 },
         },
         data: {
             type: DataTypes.DATE,

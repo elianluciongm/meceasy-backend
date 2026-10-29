@@ -18,9 +18,9 @@ const PecaOS = sequelize.define(
             allowNull: false,
         },
         quantidade: {
-            type: DataTypes.INTEGER,
+            type: DataTypes.DECIMAL(12, 3),
             allowNull: false,
-            validate: { min: 1 },
+            validate: { min: 0.001 },
         },
         valor_unitario: {
             type: DataTypes.DECIMAL(10, 2),
